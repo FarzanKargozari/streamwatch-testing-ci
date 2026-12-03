@@ -1,4 +1,3 @@
-
 pipeline {
     agent any
 
@@ -7,7 +6,16 @@ pipeline {
             steps {
                 sh '''
                     python3 -m venv .venv
-                    .venv/bin/python -m pip install -r requirements.txt
+                    .venv/bin/python -m pip install -r requirements-dev.txt
+                '''
+            }
+        }
+
+        stage('Lint') {
+            steps {
+                sh '''
+                    .venv/bin/ruff check .
+                    .venv/bin/black --check .
                 '''
             }
         }
