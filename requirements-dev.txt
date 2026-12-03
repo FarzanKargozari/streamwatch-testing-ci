@@ -1,0 +1,8 @@
+# Development, testing and linting tools
+-r requirements.txt
+black==26.10.1
+httpx==0.28.1
+locust==2.47.0
+pytest==9.2.0
+pytest-cov==7.1.0
+ruff==0.17.6
