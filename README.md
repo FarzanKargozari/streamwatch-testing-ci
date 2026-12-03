@@ -198,7 +198,7 @@ Runs on every push and pull request to `main`, and can be started by hand.
 3. **Upload reports:** JUnit and coverage XML files are saved as build artifacts for each Python version, even when tests fail.
 4. **Docker:** build the image, start a container and wait until `/docs` responds. This catches a broken Dockerfile before deployment.
 
-<!-- CI screenshot -->
+![GitHub Actions run: lint, tests on two Python versions, Docker build](docs/images/ci.png)
 
 ### Jenkins ([`Jenkinsfile`](Jenkinsfile))
 
