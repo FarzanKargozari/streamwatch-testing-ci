@@ -1,6 +1,9 @@
-
 #!/bin/bash
+# Run the tests, then commit and push only the files you name.
 set -e
+
+# Always run from the repository root
+cd "$(dirname "$0")/.."
 
 # Prevent committing unrelated staged changes
 if ! git diff --cached --quiet; then
