@@ -1,4 +1,3 @@
-
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -6,7 +5,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from streamwatch import create_app
-
 
 # Training-only API key
 AUTH = {"x-api-key": "training-key"}
@@ -29,10 +27,7 @@ def send_reading(client, loss, latency=20):
     return client.post(
         "/api/streams/camera-01/telemetry",
         headers=AUTH,
-        json={
-            "packet_loss_percent": loss,
-            "latency_ms": latency
-        }
+        json={"packet_loss_percent": loss, "latency_ms": latency},
     )
 
 
@@ -46,19 +41,14 @@ def test_sql_stream_isolation(client):
     response = client.post(
         "/api/streams/camera-02/telemetry",
         headers=AUTH,
-        json={
-            "packet_loss_percent": 0.5,
-            "latency_ms": 10
-        }
+        json={"packet_loss_percent": 0.5, "latency_ms": 10},
     )
 
     assert response.status_code == 201
 
     # Verify Camera 02
     row = client.app.state.db.execute(
-        "SELECT packet_loss FROM readings "
-        "WHERE stream_id = ?",
-        ("camera-02",)
+        "SELECT packet_loss FROM readings WHERE stream_id = ?", ("camera-02",)
     ).fetchone()
 
     assert row is not None
@@ -66,9 +56,7 @@ def test_sql_stream_isolation(client):
 
     # Verify Camera 01 is unchanged
     camera_01 = client.app.state.db.execute(
-        "SELECT packet_loss FROM readings "
-        "WHERE stream_id = ?",
-        ("camera-01",)
+        "SELECT packet_loss FROM readings WHERE stream_id = ?", ("camera-01",)
     ).fetchone()
 
     assert camera_01 is not None
@@ -77,23 +65,14 @@ def test_sql_stream_isolation(client):
 
 # TEST: Packet-loss alarm boundaries
 @pytest.mark.parametrize(
-    "loss, expected_alarm",
-    [
-        (0, False),
-        (1.5, False),
-        (2, True),
-        (3, True)
-    ]
+    "loss, expected_alarm", [(0, False), (1.5, False), (2, True), (3, True)]
 )
 def test_alarm_threshold(client, loss, expected_alarm):
     response = send_reading(client, loss)
 
     assert response.status_code == 201
 
-    response = client.get(
-        "/api/streams/camera-01/health",
-        headers=AUTH
-    )
+    response = client.get("/api/streams/camera-01/health", headers=AUTH)
 
     assert response.status_code == 200
 
@@ -106,19 +85,14 @@ def test_alarm_threshold(client, loss, expected_alarm):
 
 # TEST: Request a stream that does not exist
 def test_missing_stream(client):
-    response = client.get(
-        "/api/streams/unknown/health",
-        headers=AUTH
-    )
+    response = client.get("/api/streams/unknown/health", headers=AUTH)
 
     assert response.status_code == 404
 
 
 # TEST: Reject unauthorized requests
 def test_unauthorized_request(client):
-    response = client.get(
-        "/api/streams/camera-01/health"
-    )
+    response = client.get("/api/streams/camera-01/health")
 
     assert response.status_code == 401
 
@@ -139,10 +113,7 @@ def test_latest_measurement(client):
     assert response_1.status_code == 201
     assert response_2.status_code == 201
 
-    response = client.get(
-        "/api/streams/camera-01/health",
-        headers=AUTH
-    )
+    response = client.get("/api/streams/camera-01/health", headers=AUTH)
 
     assert response.status_code == 200
 
@@ -159,9 +130,7 @@ def test_database_storage(client):
     assert response.status_code == 201
 
     row = client.app.state.db.execute(
-        "SELECT packet_loss "
-        "FROM readings WHERE stream_id = ?",
-        ("camera-01",)
+        "SELECT packet_loss FROM readings WHERE stream_id = ?", ("camera-01",)
     ).fetchone()
 
     assert row is not None
@@ -181,10 +150,7 @@ def test_negative_latency(client):
     response = client.post(
         "/api/streams/camera-01/telemetry",
         headers=AUTH,
-        json={
-            "packet_loss_percent": 2,
-            "latency_ms": -10
-        }
+        json={"packet_loss_percent": 2, "latency_ms": -10},
     )
 
     assert response.status_code == 422
@@ -196,18 +162,12 @@ def test_negative_latency(client):
 
 # TEST: Store high-latency readings correctly
 def test_high_latency_storage(client):
-    response = send_reading(
-        client,
-        loss=1,
-        latency=500
-    )
+    response = send_reading(client, loss=1, latency=500)
 
     assert response.status_code == 201
 
     row = client.app.state.db.execute(
-        "SELECT latency_ms FROM readings "
-        "WHERE stream_id = ?",
-        ("camera-01",)
+        "SELECT latency_ms FROM readings WHERE stream_id = ?", ("camera-01",)
     ).fetchone()
 
     assert row is not None
@@ -221,18 +181,12 @@ def test_api_response_time(client):
     response = client.post(
         "/api/streams/camera-01/telemetry",
         headers=AUTH,
-        json={
-            "packet_loss_percent": 2,
-            "latency_ms": 10
-        }
+        json={"packet_loss_percent": 2, "latency_ms": 10},
     )
 
     duration = time.perf_counter() - start
 
-    print(
-        f"API response time: "
-        f"{duration * 1000:.2f} ms"
-    )
+    print(f"API response time: {duration * 1000:.2f} ms")
 
     assert response.status_code == 201
     assert duration < 0.5
@@ -245,10 +199,7 @@ def test_average_api_response_time(client):
     for _ in range(100):
         start = time.perf_counter()
 
-        response = send_reading(
-            client,
-            loss=1
-        )
+        response = send_reading(client, loss=1)
 
         duration = time.perf_counter() - start
         durations.append(duration * 1000)
@@ -258,15 +209,9 @@ def test_average_api_response_time(client):
     average = sum(durations) / len(durations)
     slowest = max(durations)
 
-    print(
-        f"Average response time: "
-        f"{average:.2f} ms"
-    )
+    print(f"Average response time: {average:.2f} ms")
 
-    print(
-        f"Slowest response: "
-        f"{slowest:.2f} ms"
-    )
+    print(f"Slowest response: {slowest:.2f} ms")
 
     assert average < 500
 
@@ -281,10 +226,7 @@ def test_concurrent_api_requests():
                 response = test_client.post(
                     f"/api/streams/{camera_id}/telemetry",
                     headers=AUTH,
-                    json={
-                        "packet_loss_percent": 1,
-                        "latency_ms": 10
-                    }
+                    json={"packet_loss_percent": 1, "latency_ms": 10},
                 )
 
                 return response.status_code
@@ -292,19 +234,12 @@ def test_concurrent_api_requests():
         finally:
             app.state.db.close()
 
-    camera_ids = [
-        f"camera-{i}"
-        for i in range(5)
-    ]
+    camera_ids = [f"camera-{i}" for i in range(5)]
 
     with ThreadPoolExecutor(max_workers=5) as executor:
-        results = list(
-            executor.map(send_request, camera_ids)
-        )
+        results = list(executor.map(send_request, camera_ids))
 
-    print(
-        f"Separate application responses: {results}"
-    )
+    print(f"Separate application responses: {results}")
 
     assert all(code == 201 for code in results)
 
@@ -315,47 +250,33 @@ def test_concurrent_shared_api(client):
         response = client.post(
             f"/api/streams/{camera_id}/telemetry",
             headers=AUTH,
-            json={
-                "packet_loss_percent": 1,
-                "latency_ms": 10
-            }
+            json={"packet_loss_percent": 1, "latency_ms": 10},
         )
 
         return response.status_code
 
-    camera_ids = [
-        f"camera-{i}"
-        for i in range(5)
-    ]
+    camera_ids = [f"camera-{i}" for i in range(5)]
 
     # 10 batches of 5 concurrent requests = 50 requests
     for batch in range(10):
         with ThreadPoolExecutor(max_workers=5) as executor:
-            results = list(
-                executor.map(send_request, camera_ids)
-            )
+            results = list(executor.map(send_request, camera_ids))
 
-        print(
-            f"Batch {batch + 1}: {results}"
-        )
+        print(f"Batch {batch + 1}: {results}")
 
         assert all(code == 201 for code in results)
 
     # Verify exactly 10 stored measurements per camera
     for camera_id in camera_ids:
         rows = client.app.state.db.execute(
-            "SELECT packet_loss FROM readings "
-            "WHERE stream_id = ?",
-            (camera_id,)
+            "SELECT packet_loss FROM readings WHERE stream_id = ?", (camera_id,)
         ).fetchall()
 
         assert len(rows) == 10
         assert all(row[0] == 1 for row in rows)
 
-    print(
-        "Concurrency regression test passed: "
-        "50 readings verified."
-    )
+    print("Concurrency regression test passed: 50 readings verified.")
+
 
 # TEST: Verify five cameras keep independent telemetry
 def test_five_camera_data_isolation(client):
@@ -365,10 +286,7 @@ def test_five_camera_data_isolation(client):
         response = client.post(
             f"/api/streams/{camera_id}/telemetry",
             headers=AUTH,
-            json={
-                "packet_loss_percent": i,
-                "latency_ms": i * 10
-            }
+            json={"packet_loss_percent": i, "latency_ms": i * 10},
         )
 
         assert response.status_code == 201
@@ -376,10 +294,7 @@ def test_five_camera_data_isolation(client):
     for i in range(1, 6):
         camera_id = f"camera-{i}"
 
-        response = client.get(
-            f"/api/streams/{camera_id}/health",
-            headers=AUTH
-        )
+        response = client.get(f"/api/streams/{camera_id}/health", headers=AUTH)
 
         assert response.status_code == 200
 

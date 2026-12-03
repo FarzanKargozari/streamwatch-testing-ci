@@ -1,6 +1,7 @@
+from unittest.mock import Mock
 
 import pytest
-from unittest.mock import Mock
+
 from network_client import check_network, send_with_retry
 
 
@@ -31,14 +32,10 @@ def test_check_network_success():
     network.send.assert_called_once()
 
 
-
 def test_mock_retries():
     network = Mock()
 
-    network.send.side_effect = [
-        TimeoutError("Temporary failure"),
-        "SUCCESS"
-    ]
+    network.send.side_effect = [TimeoutError("Temporary failure"), "SUCCESS"]
 
     with pytest.raises(TimeoutError):
         network.send()
@@ -52,10 +49,7 @@ def test_mock_retries():
 def test_automatic_retry():
     network = Mock()
 
-    network.send.side_effect = [
-        TimeoutError("Temporary failure"),
-        "SUCCESS"
-    ]
+    network.send.side_effect = [TimeoutError("Temporary failure"), "SUCCESS"]
 
     result = send_with_retry(network)
 
@@ -72,5 +66,3 @@ def test_retry_both_attempts_fail():
         send_with_retry(network)
 
     assert network.send.call_count == 2
-
-
