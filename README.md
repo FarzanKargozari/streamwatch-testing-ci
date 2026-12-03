@@ -1,274 +1,280 @@
-# StreamWatch — API Testing & CI/CD Automation
+# StreamWatch
 
-[![StreamWatch Automated Tests](https://github.com/FarzanKargozari/streamwatch-testing-ci/actions/workflows/tests.yml/badge.svg)](https://github.com/FarzanKargozari/streamwatch-testing-ci/actions/workflows/tests.yml)
+**A tested, containerized FastAPI service that watches camera network health and raises an alarm when packet loss gets too high.**
 
-**Live API:** https://streamwatch-testing-ci.onrender.com/docs  
-**GitHub Repository:** https://github.com/FarzanKargozari/streamwatch-testing-ci
+[![CI](https://github.com/FarzanKargozari/streamwatch-testing-ci/actions/workflows/tests.yml/badge.svg)](https://github.com/FarzanKargozari/streamwatch-testing-ci/actions/workflows/tests.yml)
+![Python](https://img.shields.io/badge/python-3.12%20%7C%203.14-blue)
+![Tests](https://img.shields.io/badge/tests-27%20passing-brightgreen)
+![Coverage](https://img.shields.io/badge/coverage-100%25-brightgreen)
+[![License: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](LICENSE)
+[![Code style: black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)
+[![Ruff](https://img.shields.io/badge/lint-ruff-261230)](https://github.com/astral-sh/ruff)
 
-StreamWatch is a Python-based API monitoring and automated testing project that simulates video-stream network telemetry. It demonstrates REST API development, database validation, fault simulation, concurrency testing, load testing, Docker containerization, and cloud deployment.
+**Live API docs:** https://streamwatch-testing-ci.onrender.com/docs
+(free hosting, so the first request can take up to a minute while the service wakes up)
 
-## Project Highlights
+---
 
-- 27 passing automated tests in the latest verified local run
-- 100% statement and branch coverage for the measured application modules
-- Automated CI testing through GitHub Actions
-- Jenkins pipeline configuration
-- Docker containerization
-- Cloud deployment on Render
-- Automatic deployment from the GitHub `main` branch
-- Five-camera data isolation testing
-- Performance testing using Locust
+## What it does
 
-## Technology Stack
+- **Collects telemetry:** cameras send packet loss (%) and latency (ms) to a REST API.
+- **Raises alarms:** any reading with packet loss of **2% or more** is flagged and logged.
+- **Reports health:** clients can ask for the latest reading and alarm state of any camera.
+- **Ships safely:** linting, 27 automated tests and a Docker build check run in CI on every push; Locust covers load testing.
 
-| Category | Technologies |
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph Clients
+        C1[Camera 1]
+        C2[Camera 2]
+        C3[Camera N]
+        L[Locust load test]
+    end
+
+    subgraph Container["Docker container (python:3.12-slim, non-root)"]
+        API["FastAPI app<br/>(Uvicorn)"]
+        V{{"Pydantic validation<br/>+ API key check"}}
+        DB[("SQLite<br/>in memory")]
+        A["Alarm check<br/>loss ≥ 2%"]
+    end
+
+    C1 & C2 & C3 & L -- "POST /telemetry<br/>GET /health" --> API
+    API --> V --> DB
+    V --> A
+```
+
+**CI/CD flow:**
+
+```mermaid
+flowchart LR
+    Dev[git push / pull request] --> Lint["Lint<br/>ruff + black"]
+    Lint --> Test["Tests<br/>pytest on Python 3.12 and 3.14<br/>+ coverage"]
+    Test --> Docker["Docker build<br/>+ container smoke check"]
+    Docker --> Reports[(JUnit + coverage<br/>artifacts)]
+    Dev -. "main branch" .-> Render["Render<br/>builds Dockerfile and deploys"]
+```
+
+**Design choices (short):**
+
+- `create_app()` is an **app factory**: each call builds a new app with its own database. Every test gets a clean app, so tests never affect each other.
+- SQLite runs **in memory** and is shared between request threads, so a **`threading.Lock`** protects every read and write (see the [case study](#engineering-case-study-sqlite-concurrency-bug)).
+- **Pydantic** rejects bad input (for example negative latency or packet loss above 100%) with HTTP 422 before it reaches the database.
+
+## Quick start
+
+### Run locally
+
+```bash
+git clone https://github.com/FarzanKargozari/streamwatch-testing-ci.git
+cd streamwatch-testing-ci
+
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements-dev.txt
+
+uvicorn streamwatch:create_app --factory --reload --port 8000
+```
+
+Open http://localhost:8000/docs for the interactive Swagger UI.
+
+### Run with Docker
+
+```bash
+docker build -t streamwatch .
+docker run --rm -p 8000:8000 streamwatch
+```
+
+![Docker build and run](docs/images/docker.png)
+
+## API
+
+All endpoints need the header `x-api-key: training-key`. It is a demo key only, not real authentication.
+
+| Method | Endpoint | What it does | Success | Errors |
+|---|---|---|---|---|
+| `POST` | `/api/streams/{stream_id}/telemetry` | Store a reading and return whether it raised an alarm | `201` | `401` bad key, `422` invalid body |
+| `GET` | `/api/streams/{stream_id}/health` | Return the latest reading and alarm state | `200` | `401` bad key, `404` unknown stream |
+
+**Send a reading:**
+
+```bash
+curl -X POST http://localhost:8000/api/streams/camera-01/telemetry \
+  -H "x-api-key: training-key" \
+  -H "Content-Type: application/json" \
+  -d '{"packet_loss_percent": 3, "latency_ms": 25}'
+```
+
+```json
+{"stream_id": "camera-01", "alarm": true}
+```
+
+**Get the latest health:**
+
+```bash
+curl http://localhost:8000/api/streams/camera-01/health \
+  -H "x-api-key: training-key"
+```
+
+```json
+{"stream_id": "camera-01", "packet_loss_percent": 3.0, "latency_ms": 25.0, "alarm": true}
+```
+
+![Swagger UI](docs/images/swagger.png)
+
+## Testing
+
+### Unit and API tests (pytest)
+
+27 tests, with **100% statement and branch coverage** of `streamwatch.py` and `network_client.py`.
+
+```bash
+bash run_tests.sh        # pytest + JUnit XML + coverage report
+# or simply
+pytest -v
+```
+
+| Area | Examples |
 |---|---|
-| Language | Python |
-| API framework | FastAPI, Uvicorn |
-| Testing | pytest, pytest-cov, unittest.mock |
-| Database | SQLite |
-| Load testing | Locust |
-| CI | GitHub Actions, Jenkins pipeline configuration |
-| Containerization | Docker |
-| Cloud deployment | Render |
-| Version control | Git, GitHub |
-| Automation | Bash |
+| API behavior | status codes, missing streams (404), latest reading wins |
+| Security | requests without a valid API key get 401 |
+| Validation | negative latency, packet loss below 0 or above 100 (422) |
+| Business rules | alarm boundaries at 0, 1.5, 2 and 3% packet loss |
+| Data | SQLite storage, five-camera data isolation |
+| Reliability | network timeouts and retry logic with `unittest.mock` |
+| Performance | single and average response time limits |
+| Concurrency | 50 parallel requests on a shared app (regression test) |
 
-## Application Features
+![Lint and test run](docs/images/tests.png)
 
-- REST endpoints for telemetry submission and stream health retrieval
-- API-key authentication using a training-only credential
-- Packet-loss and latency input validation
-- Automatic alarms when packet loss reaches 2% or higher
-- SQLite telemetry storage
-- Lock-protected database access
-- Network timeout and retry simulations
-- Concurrent API request handling
-- Multi-camera data isolation
+### Load test (Locust)
 
-## API Endpoints
-
-### POST `/api/streams/{stream_id}/telemetry`
-
-Submit camera telemetry measurements.
-
-Example request body:
-
-```json
-{
-  "packet_loss_percent": 3,
-  "latency_ms": 25
-}
-```
-
-Example successful response — HTTP 201:
-
-```json
-{
-  "stream_id": "camera-01",
-  "alarm": true
-}
-```
-
-### GET `/api/streams/{stream_id}/health`
-
-Retrieve the latest available measurement for a camera.
-
-Example successful response — HTTP 200:
-
-```json
-{
-  "stream_id": "camera-01",
-  "packet_loss_percent": 3,
-  "latency_ms": 25,
-  "alarm": true
-}
-```
-
-These endpoints use the `x-api-key` header. The current training credential is `training-key`, which is not suitable for real production authentication.
-
-## Automated Testing
-
-StreamWatch includes 27 passing pytest tests in the latest verified local execution.
-
-Tests cover:
-
-- HTTP response codes
-- API authentication
-- Input validation
-- Packet-loss alarm thresholds
-- SQLite storage and stream isolation
-- Missing resources
-- Network timeouts and automatic retries
-- Mocked network responses
-- API latency
-- Concurrent requests
-- Five-camera data isolation
-
-### Run the test suite
+Five simulated users send telemetry for five cameras:
 
 ```bash
-bash run_tests.sh
+# Terminal 1: start the app (locally or with Docker)
+uvicorn streamwatch:create_app --factory --port 8000
+
+# Terminal 2: run a 30-second headless load test with an HTML report
+locust -f locustfile.py --headless --host http://127.0.0.1:8000 \
+  --users 5 --spawn-rate 1 --run-time 30s --html locust_report.html
+
+# Then check that every camera stored healthy data
+python scripts/verify_cameras.py
 ```
 
-The test script generates JUnit XML and coverage reports.
+Sample result (Docker container on a laptop, 5 users, 30 s):
 
-**Latest measured coverage:** 100% for `streamwatch.py` and `network_client.py`, including the measured branches. This percentage does not represent every file in the repository.
+| Requests | Failures | Average | Median | P95 | P99 | Throughput |
+|---:|---:|---:|---:|---:|---:|---:|
+| 90 | 0 | 9.4 ms | 8 ms | 23 ms | 50 ms | 3.2 req/s |
 
-## CI/CD Pipeline
+These are local numbers, not production guarantees. Throughput is low because each simulated user waits 1–2 seconds between requests.
 
-### Continuous Integration — GitHub Actions
+![Locust report](docs/images/locust.png)
 
-The `.github/workflows/tests.yml` workflow runs on pushes and pull requests targeting `main`, and also supports manual execution.
+## Code quality
 
-It:
-
-1. Checks out the repository.
-2. Sets up Python 3.14 on Ubuntu 24.04.
-3. Creates a virtual environment.
-4. Installs dependencies.
-5. Runs the automated test suite.
-6. Uploads JUnit and coverage reports.
-
-The repository also contains a `Jenkinsfile` defining setup, testing, and report-publishing stages.
-
-### Continuous Deployment — Render
-
-StreamWatch is packaged using Docker and deployed as a Render web service.
-
-The deployment process is:
-
-1. Code is committed and pushed to GitHub.
-2. GitHub Actions runs the automated testing workflow.
-3. Render detects commits on the connected `main` branch.
-4. Render builds and deploys the Docker application.
-5. The FastAPI service becomes accessible through its public URL.
-
-**Verification:** Commit `d4e0b83` successfully triggered a new Render deployment, which reached Live status. Its GitHub Actions workflow also passed.
-
-**Current deployment policy:** Render uses **On Commit**. Passing GitHub Actions checks is not yet an enforced prerequisite for deployment.
-
-## Docker
-
-Build the Docker image:
+- **ruff** for linting (pyflakes, pycodestyle, import order, bugbear, modern syntax, type-hint checks)
+- **black** for formatting
+- **Type hints and docstrings** on all application code
 
 ```bash
-docker build -t streamwatch:1.0 .
+ruff check .
+black --check .
 ```
 
-Run the container:
+Settings live in [`pyproject.toml`](pyproject.toml); shared editor settings in [`.editorconfig`](.editorconfig).
 
-```bash
-docker run --rm -p 8000:8000 streamwatch:1.0
+## CI/CD
+
+### GitHub Actions ([`.github/workflows/tests.yml`](.github/workflows/tests.yml))
+
+Runs on every push and pull request to `main`, and can be started by hand.
+
+1. **Lint:** install ruff and black, then run `ruff check .` and `black --check .`. Tests do not run if this step fails.
+2. **Test (matrix: Python 3.12 and 3.14):** create a virtual environment, install `requirements-dev.txt`, and run `run_tests.sh` (pytest with JUnit XML and coverage).
+3. **Upload reports:** JUnit and coverage XML files are saved as build artifacts for each Python version, even when tests fail.
+4. **Docker:** build the image, start a container and wait until `/docs` responds. This catches a broken Dockerfile before deployment.
+
+<!-- CI screenshot -->
+
+### Jenkins ([`Jenkinsfile`](Jenkinsfile))
+
+The same pipeline for teams that use Jenkins:
+
+1. **Setup Python:** create `.venv` and install `requirements-dev.txt`.
+2. **Lint:** run ruff and black.
+3. **Run Automated Tests:** run `run_tests.sh`.
+4. **Post:** publish JUnit test results and the Cobertura coverage report in Jenkins.
+
+### Deployment (Render)
+
+Render is connected to the `main` branch. On each push it builds the [`Dockerfile`](Dockerfile) and deploys the new container.
+
+## Project structure
+
+```text
+.
+├── streamwatch.py            # FastAPI app: endpoints, validation, alarms, SQLite
+├── network_client.py         # Timeout and retry helpers
+├── main.py                   # Small example function (first smoke test)
+├── test_streamwatch.py       # API, data, performance and concurrency tests
+├── test_network_client.py    # Timeout and retry tests with mocks
+├── test_stage_latency.py     # Processing-stage latency test
+├── test_main.py              # Smoke test
+├── locustfile.py             # Locust load-test scenario
+├── run_tests.sh              # pytest + JUnit XML + coverage (used by CI)
+├── scripts/
+│   ├── verify_cameras.py     # Post-load-test data check
+│   └── git_push.sh           # Test, then commit and push selected files
+├── docs/images/              # README screenshots
+├── .github/workflows/        # GitHub Actions pipeline
+├── Jenkinsfile               # Jenkins pipeline
+├── Dockerfile                # Production image (runtime deps only, non-root)
+├── requirements.txt          # Pinned runtime dependencies
+├── requirements-dev.txt      # Pinned test, lint and load-test tools
+└── pyproject.toml            # ruff, black and pytest settings
 ```
 
-Open the API documentation:
+## Engineering case study: SQLite concurrency bug
 
-http://localhost:8000/docs
-
-## Engineering Case Study — SQLite Concurrency Defect
-
-### Problem
-
-During concurrent HTTP testing, a request produced HTTP 500 Internal Server Error.
-
-The traceback identified:
+**Problem.** During concurrent HTTP testing, some requests failed with HTTP 500:
 
 ```text
 sqlite3.DatabaseError: cannot start a transaction within a transaction
 ```
 
-### Root Cause
+**Root cause.** Several request threads used one shared SQLite connection at the same time, so their transactions overlapped.
 
-Multiple request threads accessed a shared SQLite connection without coordinated transaction handling.
+**Fix.** A `threading.Lock` now wraps every database read and write, so only one thread uses the connection at a time.
 
-### Solution
+**Proof.** `test_concurrent_shared_api` sends 50 requests in parallel batches and checks that exactly 10 readings are stored per camera. It stays in the suite as a regression test.
 
-A `threading.Lock` was introduced to synchronize database operations and protect database reads and writes.
+## Known limitations
 
-### Validation
+This is a portfolio and learning project, not a production monitoring system.
 
-- Existing automated tests passed after the fix.
-- Repeated five-camera HTTP requests returned successful responses.
-- Multi-camera data isolation was verified through additional testing.
+- Data is kept in memory, so it is lost when the service restarts.
+- The API key is a fixed demo value.
+- Render deploys on every push to `main`; it does not wait for CI to pass.
+- The free Render instance sleeps when idle.
 
-This case study demonstrates defect reproduction, root-cause analysis, synchronization, regression testing, and verification.
+## Roadmap
 
-## Load Testing — Locust
+- [ ] Read the API key from an environment variable or secret store
+- [ ] Add `/healthz` (liveness) and `/readyz` (readiness) endpoints
+- [ ] Add Pydantic response models so the API docs show response shapes
+- [ ] Deploy only after CI passes (Render deploy hook triggered from GitHub Actions)
+- [ ] Run a post-deployment smoke test against the live URL
+- [ ] Publish the Docker image to GitHub Container Registry
+- [ ] Add a short Locust run to CI with a latency budget
 
-StreamWatch includes a Locust scenario that simulates multiple users submitting camera telemetry.
+## Contributing
 
-Run a local load test:
+See [CONTRIBUTING.md](CONTRIBUTING.md). Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
-```bash
-python -m locust -f locustfile.py \
-  --headless \
-  --host http://127.0.0.1:8000 \
-  --users 5 \
-  --spawn-rate 1 \
-  --run-time 30s \
-  --csv locust_results
-```
+## License
 
-### Sample Local Performance Results
-
-| Metric | Result |
-|---|---:|
-| HTTP requests | 92 |
-| Failed requests | 0 |
-| Average response time | 5.34 ms |
-| Median response time | 5 ms |
-| P95 response time | 12 ms |
-| P99 response time | 22 ms |
-| Throughput | 3.23 requests/second |
-
-These results were measured locally with five simulated users and are not production performance guarantees.
-
-## Running Locally
-
-Create and activate a virtual environment:
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-```
-
-Install dependencies:
-
-```bash
-python -m pip install -r requirements.txt
-```
-
-Start StreamWatch:
-
-```bash
-python -m uvicorn streamwatch:create_app \
-  --factory \
-  --host 127.0.0.1 \
-  --port 8000
-```
-
-Visit http://localhost:8000/docs.
-
-## Known Limitations
-
-StreamWatch is an educational software-testing project rather than a production video-monitoring platform.
-
-- SQLite currently stores data in memory; measurements are lost when the application process restarts.
-- Authentication uses a hardcoded demonstration API key.
-- Local performance results do not represent production-scale throughput.
-- Deployment is configured to run on commits, rather than being gated on successful CI checks.
-- The Render Free instance can spin down after inactivity.
-
-## Future Improvements
-
-- Configure deployment to require successful CI checks
-- Add persistent database storage
-- Replace demonstration authentication with secure credential management
-- Add dedicated readiness and liveness endpoints
-- Add automated post-deployment smoke tests
-- Expand security and performance testing
-
-## Purpose
-
-This project demonstrates hands-on software testing and engineering practices, including API development, automated testing, debugging, concurrency control, CI workflows, Docker containerization, and deployment verification.
+[MIT](LICENSE) © 2026 Farzaneh Kargozari
