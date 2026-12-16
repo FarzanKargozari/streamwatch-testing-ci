@@ -5,6 +5,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-16
+
+### Added
+- Live alarm dashboard at `/dashboard` (`/` redirects to it): camera cards turn red at 2% packet loss, with trend lines, summary tiles and an alarm log. Plain HTML, CSS and JavaScript, refreshed every second.
+- `GET /api/streams` (every camera with its latest reading) and `GET /api/streams/{id}/history` (recent readings).
+- `scripts/simulate_cameras.py`: realistic telemetry with occasional bad patches, for demos.
+- Dashboard GIF and screenshot in the README.
+
 ## [1.2.0] - 2026-12-16
 
 ### Added
