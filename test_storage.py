@@ -48,6 +48,16 @@ def restart_and_check(db_url):
             stats = client.get("/api/stats", headers=AUTH)
             assert stats.status_code == 200
             assert stats.json() == {"readings": 3, "streams": 2}
+
+            # Dashboard queries work on this database too
+            streams = client.get("/api/streams", headers=AUTH).json()
+            assert [(s["stream_id"], s["readings"]) for s in streams] == [
+                ("camera-01", 2),
+                ("camera-02", 1),
+            ]
+
+            history = client.get("/api/streams/camera-01/history", headers=AUTH)
+            assert [r["packet_loss_percent"] for r in history.json()] == [1, 3]
     finally:
         second.state.db.close()
 
