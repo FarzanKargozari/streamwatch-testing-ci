@@ -1,0 +1,117 @@
+"""Storage tests: data must survive a restart when a persistent database is used.
+
+The PostgreSQL tests run only when ``STREAMWATCH_TEST_POSTGRES_URL`` is set
+(CI starts a PostgreSQL service and sets it).
+"""
+
+import os
+
+import pytest
+from fastapi.testclient import TestClient
+
+from streamwatch import create_app
+
+AUTH = {"x-api-key": "training-key"}
+
+POSTGRES_URL = os.environ.get("STREAMWATCH_TEST_POSTGRES_URL")
+
+
+def post_reading(client, stream_id, loss, latency=20):
+    return client.post(
+        f"/api/streams/{stream_id}/telemetry",
+        headers=AUTH,
+        json={"packet_loss_percent": loss, "latency_ms": latency},
+    )
+
+
+def restart_and_check(db_url):
+    """Write with one app, then read back with a brand-new app (a 'restart')."""
+    first = create_app(db_url)
+    with TestClient(first) as client:
+        assert post_reading(client, "camera-01", 1).status_code == 201
+        assert post_reading(client, "camera-01", 3, latency=40).status_code == 201
+        assert post_reading(client, "camera-02", 0.5).status_code == 201
+    first.state.db.close()
+
+    second = create_app(db_url)
+    try:
+        with TestClient(second) as client:
+            response = client.get("/api/streams/camera-01/health", headers=AUTH)
+            assert response.status_code == 200
+            assert response.json() == {
+                "stream_id": "camera-01",
+                "packet_loss_percent": 3,
+                "latency_ms": 40,
+                "alarm": True,
+            }
+
+            stats = client.get("/api/stats", headers=AUTH)
+            assert stats.status_code == 200
+            assert stats.json() == {"readings": 3, "streams": 2}
+    finally:
+        second.state.db.close()
+
+
+# TEST: SQLite file keeps readings after a restart
+def test_sqlite_file_survives_restart(tmp_path):
+    restart_and_check(str(tmp_path / "streamwatch.db"))
+
+
+# TEST: In-memory SQLite starts empty after a restart (the old behaviour)
+def test_memory_database_is_empty_after_restart():
+    first = create_app(":memory:")
+    with TestClient(first) as client:
+        assert post_reading(client, "camera-01", 1).status_code == 201
+    first.state.db.close()
+
+    second = create_app(":memory:")
+    try:
+        with TestClient(second) as client:
+            response = client.get("/api/stats", headers=AUTH)
+            assert response.json() == {"readings": 0, "streams": 0}
+    finally:
+        second.state.db.close()
+
+
+# TEST: STREAMWATCH_DB environment variable picks the database
+def test_database_from_environment(tmp_path, monkeypatch):
+    db_file = tmp_path / "from-env.db"
+    monkeypatch.setenv("STREAMWATCH_DB", str(db_file))
+
+    app = create_app()
+    try:
+        with TestClient(app) as client:
+            assert post_reading(client, "camera-01", 1).status_code == 201
+    finally:
+        app.state.db.close()
+
+    assert db_file.exists()
+
+
+# TEST: Stats endpoint needs the API key
+def test_stats_requires_api_key():
+    app = create_app(":memory:")
+    try:
+        with TestClient(app) as client:
+            assert client.get("/api/stats").status_code == 401
+    finally:
+        app.state.db.close()
+
+
+@pytest.fixture
+def postgres_url():
+    if not POSTGRES_URL:
+        pytest.skip("STREAMWATCH_TEST_POSTGRES_URL is not set")
+
+    import psycopg
+
+    # Start from an empty table so the test is repeatable
+    with psycopg.connect(POSTGRES_URL, autocommit=True) as conn:
+        conn.execute("DROP TABLE IF EXISTS readings")
+
+    return POSTGRES_URL
+
+
+# TEST: PostgreSQL keeps readings after a restart
+def test_postgres_survives_restart(postgres_url):
+    restart_and_check(postgres_url)
