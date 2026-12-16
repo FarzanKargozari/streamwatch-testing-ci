@@ -11,6 +11,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY streamwatch.py .
+COPY static/ static/
 
 # Run as a non-root user. /data holds the SQLite file when
 # STREAMWATCH_DB points there (mount a volume on it to keep data).
