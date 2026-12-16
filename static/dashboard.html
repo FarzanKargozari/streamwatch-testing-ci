@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StreamWatch · Live dashboard</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --panel: #161b22;
+    --border: #2a313c;
+    --text: #e6edf3;
+    --muted: #8b949e;
+    --ok: #3fb950;
+    --ok-soft: rgba(63, 185, 80, 0.14);
+    --alarm: #f85149;
+    --alarm-soft: rgba(248, 81, 73, 0.16);
+    --accent: #58a6ff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  main { max-width: 1180px; margin: 0 auto; padding: 28px 24px 40px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  h1 { margin: 0; font-size: 24px; letter-spacing: -0.01em; }
+  h1 span { color: var(--muted); font-weight: 400; }
+  .live {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 6px 12px; border: 1px solid var(--border); border-radius: 999px;
+    color: var(--muted); font-size: 13px;
+  }
+  .live .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .live.on .dot { background: var(--ok); box-shadow: 0 0 0 0 rgba(63, 185, 80, 0.6); animation: ping 1.6s infinite; }
+  .live.off .dot { background: var(--alarm); }
+  @keyframes ping { 70% { box-shadow: 0 0 0 8px rgba(63, 185, 80, 0); } 100% { box-shadow: 0 0 0 0 rgba(63, 185, 80, 0); } }
+
+  .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 22px 0; }
+  .tile { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+  .tile .label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; }
+  .tile .value { font-size: 28px; font-weight: 650; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .tile.alarm .value { color: var(--alarm); }
+
+  .layout { display: grid; grid-template-columns: 1fr 300px; gap: 16px; align-items: start; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
+  .card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+    padding: 14px 16px 12px; transition: border-color 0.3s, box-shadow 0.3s;
+  }
+  .card.alarm { border-color: var(--alarm); box-shadow: 0 0 0 1px var(--alarm), 0 0 22px rgba(248, 81, 73, 0.25); }
+  .card-top { display: flex; justify-content: space-between; align-items: center; }
+  .name { font-weight: 600; }
+  .badge { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; padding: 3px 8px; border-radius: 999px; }
+  .badge.ok { color: var(--ok); background: var(--ok-soft); }
+  .badge.alarm { color: var(--alarm); background: var(--alarm-soft); animation: blink 1s steps(2) infinite; }
+  @keyframes blink { 50% { opacity: 0.55; } }
+  .metrics { display: flex; gap: 22px; margin: 10px 0 6px; }
+  .metric .num { font-size: 24px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .card.alarm .metric.loss .num { color: var(--alarm); }
+  .metric .unit { color: var(--muted); font-size: 12px; }
+  svg.spark { width: 100%; height: 46px; display: block; }
+  .foot { display: flex; justify-content: space-between; gap: 12px; color: var(--muted); font-size: 12px; margin-top: 4px; }
+
+  aside { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+  aside h2 { margin: 0 0 10px; font-size: 14px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+  #log { list-style: none; margin: 0; padding: 0; max-height: 470px; overflow: auto; }
+  #log li { padding: 7px 0; border-top: 1px solid var(--border); font-size: 13px; }
+  #log li:first-child { border-top: 0; }
+  #log .t { color: var(--muted); font-variant-numeric: tabular-nums; margin-right: 6px; }
+  #log .in { color: var(--alarm); }
+  #log .out { color: var(--ok); }
+
+  .empty { color: var(--muted); background: var(--panel); border: 1px dashed var(--border); border-radius: 10px; padding: 28px; text-align: center; }
+  code { background: #0b0f14; border: 1px solid var(--border); border-radius: 6px; padding: 2px 6px; color: var(--text); }
+  footer { margin-top: 22px; color: var(--muted); font-size: 12px; }
+  footer a { color: var(--accent); }
+
+  @media (max-width: 860px) {
+    .tiles { grid-template-columns: repeat(2, 1fr); }
+    .layout { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>StreamWatch <span>· live camera network health</span></h1>
+    <div id="live" class="live" role="status"><span class="dot"></span><span id="live-text">Connecting…</span></div>
+  </header>
+
+  <section class="tiles" aria-label="Summary">
+    <div class="tile"><div class="label">Cameras</div><div class="value" id="t-cameras">0</div></div>
+    <div class="tile" id="tile-alarms"><div class="label">In alarm</div><div class="value" id="t-alarms">0</div></div>
+    <div class="tile"><div class="label">Readings stored</div><div class="value" id="t-readings">0</div></div>
+    <div class="tile"><div class="label">Alarm at packet loss</div><div class="value">≥ 2%</div></div>
+  </section>
+
+  <div class="layout">
+    <section>
+      <div id="grid" class="grid" aria-label="Cameras"></div>
+      <div id="empty" class="empty" hidden>
+        No cameras yet. Send some telemetry, for example:<br><br>
+        <code>python scripts/simulate_cameras.py</code>
+      </div>
+    </section>
+    <aside>
+      <h2>Alarm log</h2>
+      <ul id="log" aria-live="polite"></ul>
+    </aside>
+  </div>
+
+  <footer>
+    Refreshes every second from the REST API ·
+    <a href="/docs">API docs</a> ·
+    uses the demo API key, not real authentication
+  </footer>
+</main>
+
+<script>
+  // Demo-only key, same as in the README. Not real authentication.
+  const HEADERS = { "x-api-key": "training-key" };
+  const THRESHOLD = 2;
+  const REFRESH_MS = 1000;
+  const SVG_NS = "http://www.w3.org/2000/svg";
+
+  const cards = new Map();      // stream_id -> card elements
+  const lastAlarm = new Map();  // stream_id -> last known alarm state
+
+  async function getJSON(path) {
+    const response = await fetch(path, { headers: HEADERS });
+    if (!response.ok) throw new Error(path + " " + response.status);
+    return response.json();
+  }
+
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function makeCard(id) {
+    const card = el("article", "card");
+    const top = el("div", "card-top");
+    const name = el("div", "name", id);   // textContent, so ids are never parsed as HTML
+    const badge = el("span", "badge ok", "OK");
+    top.append(name, badge);
+
+    const metrics = el("div", "metrics");
+    const loss = el("div", "metric loss");
+    const lossNum = el("div", "num");
+    loss.append(lossNum, el("div", "unit", "packet loss"));
+    const lat = el("div", "metric");
+    const latNum = el("div", "num");
+    lat.append(latNum, el("div", "unit", "latency"));
+    metrics.append(loss, lat);
+
+    const spark = document.createElementNS(SVG_NS, "svg");
+    spark.setAttribute("class", "spark");
+    spark.setAttribute("viewBox", "0 0 100 40");
+    spark.setAttribute("preserveAspectRatio", "none");
+    spark.setAttribute("role", "img");
+
+    const foot = el("div", "foot");
+    const count = el("span");
+    foot.append(el("span", "", "loss trend"), count);
+
+    card.append(top, metrics, spark, foot);
+    return { card, badge, lossNum, latNum, spark, count };
+  }
+
+  function drawSpark(svg, history, alarm, id) {
+    svg.replaceChildren();
+    const values = history.map((r) => r.packet_loss_percent);
+    const max = Math.max(THRESHOLD * 2, ...values);
+    const y = (v) => 38 - (v / max) * 36;
+    const x = (i) => (values.length < 2 ? 50 : (i / (values.length - 1)) * 100);
+
+    const limit = document.createElementNS(SVG_NS, "line");
+    limit.setAttribute("x1", "0"); limit.setAttribute("x2", "100");
+    limit.setAttribute("y1", y(THRESHOLD)); limit.setAttribute("y2", y(THRESHOLD));
+    limit.setAttribute("stroke", "#f85149"); limit.setAttribute("stroke-opacity", "0.5");
+    limit.setAttribute("stroke-dasharray", "3 3"); limit.setAttribute("vector-effect", "non-scaling-stroke");
+
+    const line = document.createElementNS(SVG_NS, "polyline");
+    line.setAttribute("points", values.map((v, i) => x(i) + "," + y(v)).join(" "));
+    line.setAttribute("fill", "none");
+    line.setAttribute("stroke", alarm ? "#f85149" : "#3fb950");
+    line.setAttribute("stroke-width", "2");
+    line.setAttribute("vector-effect", "non-scaling-stroke");
+    line.setAttribute("stroke-linejoin", "round");
+
+    svg.append(limit, line);
+    svg.setAttribute("aria-label", id + " packet loss trend, latest " + values[values.length - 1] + "%");
+  }
+
+  function logEvent(id, alarm, loss) {
+    const item = el("li");
+    const time = new Date().toLocaleTimeString([], { hour12: false });
+    item.append(el("span", "t", time));
+    item.append(el("span", alarm ? "in" : "out",
+      alarm ? id + " ALARM: " + loss.toFixed(1) + "% loss" : id + " recovered"));
+    const log = document.getElementById("log");
+    log.prepend(item);
+    while (log.children.length > 60) log.lastChild.remove();
+  }
+
+  function setLive(ok) {
+    const live = document.getElementById("live");
+    live.className = "live " + (ok ? "on" : "off");
+    document.getElementById("live-text").textContent = ok
+      ? "Live · " + new Date().toLocaleTimeString([], { hour12: false })
+      : "API not reachable, retrying…";
+  }
+
+  async function refresh() {
+    try {
+      const streams = await getJSON("/api/streams");
+      const histories = await Promise.all(
+        streams.map((s) => getJSON("/api/streams/" + encodeURIComponent(s.stream_id) + "/history?limit=30"))
+      );
+
+      const grid = document.getElementById("grid");
+      document.getElementById("empty").hidden = streams.length > 0;
+
+      let alarms = 0;
+      let readings = 0;
+      streams.forEach((s, i) => {
+        if (!cards.has(s.stream_id)) {
+          const parts = makeCard(s.stream_id);
+          cards.set(s.stream_id, parts);
+          grid.append(parts.card);
+        }
+        const c = cards.get(s.stream_id);
+        c.card.classList.toggle("alarm", s.alarm);
+        c.badge.className = "badge " + (s.alarm ? "alarm" : "ok");
+        c.badge.textContent = s.alarm ? "ALARM" : "OK";
+        c.lossNum.textContent = s.packet_loss_percent.toFixed(1) + "%";
+        c.latNum.textContent = Math.round(s.latency_ms) + " ms";
+        c.count.textContent = s.readings + " readings";
+        drawSpark(c.spark, histories[i], s.alarm, s.stream_id);
+
+        const before = lastAlarm.get(s.stream_id);
+        if (before !== undefined && before !== s.alarm) logEvent(s.stream_id, s.alarm, s.packet_loss_percent);
+        if (before === undefined && s.alarm) logEvent(s.stream_id, true, s.packet_loss_percent);
+        lastAlarm.set(s.stream_id, s.alarm);
+
+        if (s.alarm) alarms += 1;
+        readings += s.readings;
+      });
+
+      document.getElementById("t-cameras").textContent = streams.length;
+      document.getElementById("t-alarms").textContent = alarms;
+      document.getElementById("tile-alarms").classList.toggle("alarm", alarms > 0);
+      document.getElementById("t-readings").textContent = readings.toLocaleString();
+      setLive(true);
+    } catch (error) {
+      setLive(false);
+    } finally {
+      setTimeout(refresh, REFRESH_MS);
+    }
+  }
+
+  refresh();
+</script>
+</body>
+</html>

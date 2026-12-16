@@ -4,14 +4,17 @@
 
 [![CI](https://github.com/FarzanKargozari/streamwatch-testing-ci/actions/workflows/tests.yml/badge.svg)](https://github.com/FarzanKargozari/streamwatch-testing-ci/actions/workflows/tests.yml)
 ![Python](https://img.shields.io/badge/python-3.12%20%7C%203.14-blue)
-![Tests](https://img.shields.io/badge/tests-32%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-42%20passing-brightgreen)
 ![Crash test](https://img.shields.io/badge/crash%20test-0%20readings%20lost-brightgreen)
 ![Coverage](https://img.shields.io/badge/coverage-100%25-brightgreen)
 [![License: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](LICENSE)
 [![Code style: black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)
 [![Ruff](https://img.shields.io/badge/lint-ruff-261230)](https://github.com/astral-sh/ruff)
 
-**Live API docs:** https://streamwatch-testing-ci.onrender.com/docs
+![Live alarm dashboard: cameras turn red when packet loss reaches 2%](docs/images/dashboard.gif)
+
+**Live dashboard:** https://streamwatch-testing-ci.onrender.com/dashboard ·
+**API docs:** https://streamwatch-testing-ci.onrender.com/docs
 (free hosting, so the first request can take up to a minute while the service wakes up)
 
 ---
@@ -21,8 +24,9 @@
 - **Collects telemetry:** cameras send packet loss (%) and latency (ms) to a REST API.
 - **Raises alarms:** any reading with packet loss of **2% or more** is flagged and logged.
 - **Reports health:** clients can ask for the latest reading and alarm state of any camera.
+- **Shows it live:** a dashboard at `/dashboard` turns a camera red the moment its packet loss reaches 2%, with a trend line and an alarm log.
 - **Keeps data through crashes:** readings can be stored in a SQLite file or PostgreSQL. A crash test kills the API under load and proves no accepted reading is lost.
-- **Ships safely:** linting, 32 automated tests, a Docker build check and the crash test run in CI on every push; Locust covers load testing.
+- **Ships safely:** linting, 42 automated tests, a Docker build check and the crash test run in CI on every push; Locust covers load testing.
 
 ## Architecture
 
@@ -81,7 +85,19 @@ pip install -r requirements-dev.txt
 uvicorn streamwatch:create_app --factory --reload --port 8000
 ```
 
-Open http://localhost:8000/docs for the interactive Swagger UI.
+Open http://localhost:8000/dashboard for the live dashboard, or http://localhost:8000/docs for the interactive Swagger UI.
+
+### See the dashboard come alive
+
+In a second terminal, send realistic telemetry for six cameras. Now and then a camera has a "bad patch" with high packet loss, so you can watch alarms appear and clear:
+
+```bash
+python scripts/simulate_cameras.py            # Ctrl+C to stop
+```
+
+![Dashboard with three cameras in alarm](docs/images/dashboard.png)
+
+The page is one HTML file ([`static/dashboard.html`](static/dashboard.html)) with no build step and no frameworks. Every second it reads `GET /api/streams` and each camera's `/history`, then updates the cards, the trend lines and the alarm log. Camera names are inserted as text, never as HTML, so a stream id cannot inject code into the page.
 
 ### Run with Docker
 
@@ -113,7 +129,10 @@ All endpoints need the header `x-api-key: training-key`. It is a demo key only, 
 |---|---|---|---|---|
 | `POST` | `/api/streams/{stream_id}/telemetry` | Store a reading and return whether it raised an alarm | `201` | `401` bad key, `422` invalid body |
 | `GET` | `/api/streams/{stream_id}/health` | Return the latest reading and alarm state | `200` | `401` bad key, `404` unknown stream |
+| `GET` | `/api/streams` | Every camera with its latest reading and reading count | `200` | `401` bad key |
+| `GET` | `/api/streams/{stream_id}/history?limit=30` | Recent readings, oldest first (limit 1–200) | `200` | `401` bad key, `404` unknown stream, `422` bad limit |
 | `GET` | `/api/stats` | Count stored readings and streams | `200` | `401` bad key |
+| `GET` | `/dashboard` | Live alarm dashboard (`/` redirects here) | `200` | |
 
 **Send a reading:**
 
@@ -145,7 +164,7 @@ curl http://localhost:8000/api/streams/camera-01/health \
 
 ### Unit and API tests (pytest)
 
-32 tests, with **100% statement and branch coverage** of `streamwatch.py` and `network_client.py`. The PostgreSQL test runs when `STREAMWATCH_TEST_POSTGRES_URL` is set (CI starts a real PostgreSQL server for it).
+42 tests, with **100% statement and branch coverage** of `streamwatch.py` and `network_client.py`. The PostgreSQL test runs when `STREAMWATCH_TEST_POSTGRES_URL` is set (CI starts a real PostgreSQL server for it).
 
 ```bash
 bash run_tests.sh        # pytest + JUnit XML + coverage report
@@ -155,7 +174,7 @@ pytest -v
 
 | Area | Examples |
 |---|---|
-| API behavior | status codes, missing streams (404), latest reading wins |
+| API behavior | status codes, missing streams (404), latest reading wins, camera list and history order |
 | Security | requests without a valid API key get 401 |
 | Validation | negative latency, packet loss below 0 or above 100 (422) |
 | Business rules | alarm boundaries at 0, 1.5, 2 and 3% packet loss |
@@ -264,6 +283,8 @@ Render is connected to the `main` branch. On each push it builds the [`Dockerfil
 ├── main.py                   # Small example function (first smoke test)
 ├── test_streamwatch.py       # API, data, performance and concurrency tests
 ├── test_storage.py           # Data survives a restart (SQLite file, PostgreSQL)
+├── test_dashboard.py         # Dashboard page, camera list and history endpoints
+├── static/dashboard.html     # Live alarm dashboard (plain HTML, CSS and JavaScript)
 ├── test_network_client.py    # Timeout and retry tests with mocks
 ├── test_stage_latency.py     # Processing-stage latency test
 ├── test_main.py              # Smoke test
@@ -271,10 +292,11 @@ Render is connected to the `main` branch. On each push it builds the [`Dockerfil
 ├── run_tests.sh              # pytest + JUnit XML + coverage (used by CI)
 ├── scripts/
 │   ├── crash_test.sh         # Kill the API under load, check no data is lost
+│   ├── simulate_cameras.py   # Realistic telemetry for the dashboard demo
 │   ├── verify_cameras.py     # Post-load-test data check
 │   └── git_push.sh           # Test, then commit and push selected files
 ├── docs/decisions/           # Decision records (storage choice)
-├── docs/images/              # README screenshots
+├── docs/images/              # README screenshots and dashboard GIF
 ├── docker-compose.yml        # SQLite-volume and PostgreSQL setups
 ├── .github/workflows/        # GitHub Actions pipeline
 ├── Jenkinsfile               # Jenkins pipeline
@@ -310,6 +332,7 @@ This is a portfolio and learning project, not a production monitoring system.
 ## Roadmap
 
 - [x] Persistent storage (SQLite file or PostgreSQL) with a crash test in CI
+- [x] Live alarm dashboard
 - [ ] Switch the live demo to Render PostgreSQL
 - [ ] Read the API key from an environment variable or secret store
 - [ ] Add `/healthz` (liveness) and `/readyz` (readiness) endpoints

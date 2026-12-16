@@ -14,10 +14,12 @@ Storage is chosen with the ``STREAMWATCH_DB`` environment variable:
 import logging
 import os
 import sqlite3
+from pathlib import Path
 from threading import Lock
 from typing import Any
 
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Query
+from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
 # Training-only API key. Not suitable for production use.
@@ -28,6 +30,9 @@ ALARM_THRESHOLD_PERCENT = 2
 
 # Default storage: in-memory SQLite
 DEFAULT_DB = ":memory:"
+
+# The live dashboard page
+DASHBOARD_FILE = Path(__file__).parent / "static" / "dashboard.html"
 
 
 class Telemetry(BaseModel):
@@ -67,7 +72,7 @@ def create_app(db_url: str | None = None) -> FastAPI:
     app = FastAPI(
         title="StreamWatch",
         description="Camera network telemetry with packet-loss alarms.",
-        version="1.2.0",
+        version="1.3.0",
     )
 
     db, ph, id_column = connect(db_url)
@@ -151,6 +156,76 @@ def create_app(db_url: str | None = None) -> FastAPI:
             "latency_ms": latency,
             "alarm": loss >= ALARM_THRESHOLD_PERCENT,
         }
+
+    @app.get("/api/streams")
+    def list_streams(
+        x_api_key: str | None = Header(default=None),
+    ) -> list[dict[str, Any]]:
+        """Return every stream with its latest reading, sorted by stream id."""
+        check_auth(x_api_key)
+
+        with db_lock:
+            rows = db.execute("""
+                SELECT r.stream_id, r.packet_loss, r.latency_ms, latest.n
+                FROM readings r
+                JOIN (
+                    SELECT stream_id, MAX(id) AS max_id, COUNT(*) AS n
+                    FROM readings
+                    GROUP BY stream_id
+                ) latest ON r.id = latest.max_id
+                ORDER BY r.stream_id
+                """).fetchall()
+
+        return [
+            {
+                "stream_id": stream_id,
+                "packet_loss_percent": loss,
+                "latency_ms": latency,
+                "alarm": loss >= ALARM_THRESHOLD_PERCENT,
+                "readings": count,
+            }
+            for stream_id, loss, latency, count in rows
+        ]
+
+    @app.get("/api/streams/{stream_id}/history")
+    def get_history(
+        stream_id: str,
+        limit: int = Query(default=30, ge=1, le=200),
+        x_api_key: str | None = Header(default=None),
+    ) -> list[dict[str, Any]]:
+        """Return the most recent readings for a stream, oldest first."""
+        check_auth(x_api_key)
+
+        with db_lock:
+            rows = db.execute(
+                "SELECT packet_loss, latency_ms "
+                "FROM readings "
+                f"WHERE stream_id = {ph} "
+                f"ORDER BY id DESC LIMIT {ph}",
+                (stream_id, limit),
+            ).fetchall()
+
+        if not rows:
+            raise HTTPException(status_code=404, detail="Stream not found")
+
+        return [
+            {
+                "packet_loss_percent": loss,
+                "latency_ms": latency,
+                "alarm": loss >= ALARM_THRESHOLD_PERCENT,
+            }
+            for loss, latency in reversed(rows)
+        ]
+
+    @app.get("/", include_in_schema=False)
+    def home() -> RedirectResponse:
+        """Send visitors to the live dashboard."""
+        return RedirectResponse(url="/dashboard")
+
+    @app.get("/dashboard", include_in_schema=False)
+    def dashboard() -> HTMLResponse:
+        """Serve the live alarm dashboard (a single HTML page)."""
+        return HTMLResponse(DASHBOARD_FILE.read_text(encoding="utf-8"))
 
     @app.get("/api/stats")
     def get_stats(x_api_key: str | None = Header(default=None)) -> dict[str, Any]:
