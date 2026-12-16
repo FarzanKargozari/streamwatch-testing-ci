@@ -40,6 +40,24 @@ jobs:
       matrix:
         python-version: ["3.12", "3.14"]
 
+    # A real PostgreSQL server for the storage tests
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: streamwatch
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 15
+
+    env:
+      STREAMWATCH_TEST_POSTGRES_URL: postgresql://postgres:test@localhost:5432/streamwatch
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
@@ -88,3 +106,30 @@ jobs:
           done
           docker logs streamwatch
           exit 1
+
+  crash-test:
+    name: Crash test (${{ matrix.storage }})
+    runs-on: ubuntu-24.04
+    needs: docker
+
+    strategy:
+      fail-fast: false
+      matrix:
+        storage: [sqlite, postgres]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+
+      - name: Install Locust
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install -r requirements-dev.txt
+
+      - name: Kill the API under load and check no data is lost
+        run: bash scripts/crash_test.sh ${{ matrix.storage }}
