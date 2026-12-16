@@ -1,0 +1,47 @@
+# Run StreamWatch with persistent storage.
+#
+#   docker compose --profile sqlite up -d --build     # SQLite file on a volume, port 8000
+#   docker compose --profile postgres up -d --build   # PostgreSQL, port 8001
+#
+# The passwords here are for local demos only.
+
+services:
+  api-sqlite:
+    build: .
+    profiles: ["sqlite"]
+    environment:
+      STREAMWATCH_DB: /data/streamwatch.db
+    volumes:
+      - sqlite-data:/data
+    ports:
+      - "8000:8000"
+
+  postgres:
+    image: postgres:17-alpine
+    profiles: ["postgres"]
+    environment:
+      POSTGRES_USER: streamwatch
+      POSTGRES_PASSWORD: streamwatch
+      POSTGRES_DB: streamwatch
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U streamwatch -d streamwatch"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  api-postgres:
+    build: .
+    profiles: ["postgres"]
+    environment:
+      STREAMWATCH_DB: postgresql://streamwatch:streamwatch@postgres:5432/streamwatch
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "8001:8000"
+
+volumes:
+  sqlite-data:
+  postgres-data:

@@ -5,6 +5,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-16
+
+### Added
+- Persistent storage, picked with `STREAMWATCH_DB`: SQLite file or PostgreSQL (in-memory SQLite stays the default).
+- `GET /api/stats` endpoint with the number of stored readings and streams.
+- `docker-compose.yml` with SQLite-on-a-volume and PostgreSQL setups.
+- `scripts/crash_test.sh`: kills the API under Locust load, restarts it and fails if any accepted reading was lost.
+- CI: PostgreSQL service for the storage tests, and a crash-test job for both databases.
+- Storage tests (data survives a restart) and a decision record for the storage choice.
+
+### Changed
+- Docker image creates a `/data` folder owned by the app user for the SQLite file.
+
 ## [1.1.0] - 2026-12-03
 
 ### Added
