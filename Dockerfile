@@ -12,8 +12,11 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY streamwatch.py .
 
-# Run as a non-root user
-RUN useradd --create-home appuser
+# Run as a non-root user. /data holds the SQLite file when
+# STREAMWATCH_DB points there (mount a volume on it to keep data).
+RUN useradd --create-home appuser \
+    && mkdir /data \
+    && chown appuser /data
 USER appuser
 
 EXPOSE 8000
