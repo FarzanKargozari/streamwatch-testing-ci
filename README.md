@@ -4,12 +4,7 @@
 
 [![CI](https://github.com/FarzanKargozari/streamwatch-testing-ci/actions/workflows/tests.yml/badge.svg)](https://github.com/FarzanKargozari/streamwatch-testing-ci/actions/workflows/tests.yml)
 ![Python](https://img.shields.io/badge/python-3.12%20%7C%203.14-blue)
-![Tests](https://img.shields.io/badge/tests-42%20passing-brightgreen)
-![Crash test](https://img.shields.io/badge/crash%20test-0%20readings%20lost-brightgreen)
-![Coverage](https://img.shields.io/badge/coverage-100%25-brightgreen)
 [![License: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](LICENSE)
-[![Code style: black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)
-[![Ruff](https://img.shields.io/badge/lint-ruff-261230)](https://github.com/astral-sh/ruff)
 
 ![Live alarm dashboard, recorded on the hosted demo: cameras turn red when packet loss reaches 2%](docs/images/dashboard.gif)
 
@@ -19,6 +14,23 @@
 
 ---
 
+## Testing at a glance
+
+Every number below is enforced by CI on every push, so the green CI badge means it is still true.
+
+| What | How | Gate in CI |
+|---|---|---|
+| **138 automated tests** | Unit, API, validation, auth, concurrency, storage, simulator | All must pass on Python 3.12 and 3.14 |
+| **Coverage** | Branch coverage of the app and the simulator | Build fails below **95%** |
+| **Property-based tests** | Hypothesis: ~800 generated inputs per run | No failing example |
+| **Contract tests** | Schemathesis checks every endpoint against the OpenAPI spec | No undocumented status code, no schema mismatch, no 5xx |
+| **Browser tests** | Playwright drives the dashboard in Chromium, including an XSS check | All must pass |
+| **Load test** | Locust, 20 users for 60 s, writers and readers | p95 ≤ 200 ms and 0% errors |
+| **Crash test** | Kill the API under load, restart, count readings | 0 accepted readings lost |
+| **Security** | pip-audit, Trivy image scan, Dependabot | No known or critical fixable vulnerabilities |
+
+**6 defects found and fixed, each with a regression test.** The most serious: sending `NaN` crashed the API with HTTP 500, and `Infinity` was stored and later returned as `null`. All the details are in the [test plan](TEST_PLAN.md#5-defects-found), along with risks, requirement-to-test traceability and the exit criteria.
+
 ## What it does
 
 - **Collects telemetry:** cameras send packet loss (%) and latency (ms) to a REST API.
@@ -26,7 +38,7 @@
 - **Reports health:** clients can ask for the latest reading and alarm state of any camera.
 - **Shows it live:** a dashboard at `/dashboard` turns a camera red the moment its packet loss reaches 2%, with a trend line and an alarm log.
 - **Keeps data through crashes:** readings can be stored in a SQLite file or PostgreSQL. A crash test kills the API under load and proves no accepted reading is lost.
-- **Ships safely:** linting, 42 automated tests, a Docker build check and the crash test run in CI on every push; Locust covers load testing.
+- **Ships safely:** linting, 138 tests, browser tests, a load test with pass/fail limits, security scans and the crash test all run in CI on every push.
 
 ## Architecture
 
@@ -123,11 +135,11 @@ docker compose --profile postgres up -d --build   # PostgreSQL, http://localhost
 
 ## API
 
-All endpoints need the header `x-api-key: training-key`. It is a demo key only, not real authentication.
+All data endpoints need the header `x-api-key`. The key comes from the `STREAMWATCH_API_KEY` environment variable; the default is the demo key `training-key`. This is demo authentication only. Every error reply (400, 401, 404, 422) is listed in the OpenAPI spec at `/docs`.
 
 | Method | Endpoint | What it does | Success | Errors |
 |---|---|---|---|---|
-| `POST` | `/api/streams/{stream_id}/telemetry` | Store a reading and return whether it raised an alarm | `201` | `401` bad key, `422` invalid body |
+| `POST` | `/api/streams/{stream_id}/telemetry` | Store a reading and return whether it raised an alarm | `201` | `400` unreadable body, `401` bad key, `422` invalid values (out of range, wrong type, NaN, Infinity) |
 | `GET` | `/api/streams/{stream_id}/health` | Return the latest reading and alarm state | `200` | `401` bad key, `404` unknown stream |
 | `GET` | `/api/streams` | Every camera with its latest reading and reading count | `200` | `401` bad key |
 | `GET` | `/api/streams/{stream_id}/history?limit=30` | Recent readings, oldest first (limit 1–200) | `200` | `401` bad key, `404` unknown stream, `422` bad limit |
@@ -162,50 +174,47 @@ curl http://localhost:8000/api/streams/camera-01/health \
 
 ## Testing
 
-### Unit and API tests (pytest)
-
-42 tests, with **100% statement and branch coverage** of `streamwatch.py` and `network_client.py`. The PostgreSQL test runs when `STREAMWATCH_TEST_POSTGRES_URL` is set (CI starts a real PostgreSQL server for it).
+The full strategy is in **[TEST_PLAN.md](TEST_PLAN.md)**: scope, risks, test levels, requirement-to-test traceability, the defect log and the exit criteria.
 
 ```bash
-bash run_tests.sh        # pytest + JUnit XML + coverage report
-# or simply
-pytest -v
+pip install -r requirements-dev.txt
+python -m playwright install chromium   # once, for the browser tests
+
+bash run_tests.sh      # 134 tests + JUnit XML + coverage (fails below 95%)
+pytest -m e2e          # 4 Playwright browser tests (start their own server)
 ```
 
-| Area | Examples |
-|---|---|
-| API behavior | status codes, missing streams (404), latest reading wins, camera list and history order |
-| Security | requests without a valid API key get 401 |
-| Validation | negative latency, packet loss below 0 or above 100 (422) |
-| Business rules | alarm boundaries at 0, 1.5, 2 and 3% packet loss |
-| Data | SQLite storage, five-camera data isolation, data survives a restart (SQLite file and PostgreSQL) |
-| Reliability | network timeouts and retry logic with `unittest.mock` |
-| Performance | single and average response time limits |
-| Concurrency | 50 parallel requests on a shared app (regression test) |
+| File | What it checks | Techniques |
+|---|---|---|
+| [`tests/test_api.py`](tests/test_api.py) | Every endpoint does what the API table says | Functional, data isolation |
+| [`tests/test_alarms.py`](tests/test_alarms.py) | The 2% alarm rule and alarm logging | Boundary values (1.99 / 2 / 2.000001) |
+| [`tests/test_validation.py`](tests/test_validation.py) | Bad input gets a clear 4xx, never a 500 | Equivalence classes, boundaries, negative tests |
+| [`tests/test_auth.py`](tests/test_auth.py) | Missing, wrong and near-miss keys on every endpoint | Negative tests, configuration |
+| [`tests/test_properties.py`](tests/test_properties.py) | Round-trips, alarm rule, "never a 5xx" for any JSON | Property-based testing, fuzzing |
+| [`tests/test_contract.py`](tests/test_contract.py) | Responses match the OpenAPI spec | Contract testing |
+| [`tests/test_concurrency.py`](tests/test_concurrency.py) | 100 parallel writes, mixed reads and writes | Regression test for defect D1 |
+| [`tests/test_storage.py`](tests/test_storage.py) | Data survives a restart (SQLite file, PostgreSQL) | Integration with real databases |
+| [`tests/test_simulator.py`](tests/test_simulator.py) | Retry logic and realistic readings of the demo script | Mocks, seeded randomness |
+| [`tests/e2e/`](tests/e2e/test_dashboard_e2e.py) | A camera turns red at 2% and recovers; names cannot inject HTML | End-to-end in a real browser |
+
+**Do the tests really catch bugs?** To check the browser tests, I broke the dashboard on purpose in two ways. First, it used `innerHTML` for camera names. Second, the alarm used `> 2` instead of `>= 2`. Both browser tests failed as they should, and then the code was put back. A test that never fails proves nothing.
 
 ![Lint and test run](docs/images/tests.png)
 
-### Load test (Locust)
+### Load test with pass/fail limits (Locust)
 
-Five simulated users send telemetry for five cameras:
+Camera users send telemetry while viewer users read the stream list and health, three writers for every reader. The run **fails** if p95 latency or the error rate goes over its limit, so performance is a CI gate, not a screenshot.
 
 ```bash
-# Terminal 1: start the app (locally or with Docker)
-uvicorn streamwatch:create_app --factory --port 8000
+uvicorn streamwatch:create_app --factory --port 8000      # terminal 1
 
-# Terminal 2: run a 30-second headless load test with an HTML report
-locust -f locustfile.py --headless --host http://127.0.0.1:8000 \
-  --users 5 --spawn-rate 1 --run-time 30s --html locust_report.html
-
-# Then check that every camera stored healthy data
-python scripts/verify_cameras.py
+locust -f locustfile.py --headless -H http://127.0.0.1:8000 \
+  -u 20 -r 5 -t 60s --max-p95-ms 200 --max-fail-ratio 0   # terminal 2
 ```
 
-Sample result (Docker container on a laptop, 5 users, 30 s):
-
-| Requests | Failures | Average | Median | P95 | P99 | Throughput |
-|---:|---:|---:|---:|---:|---:|---:|
-| 90 | 0 | 9.4 ms | 8 ms | 23 ms | 50 ms | 3.2 req/s |
+```text
+SLO passed: 780 requests, 0 failures, p95 11 ms, 13.1 req/s
+```
 
 These are local numbers, not production guarantees. Throughput is low because each simulated user waits 1–2 seconds between requests.
 
@@ -253,17 +262,31 @@ Settings live in [`pyproject.toml`](pyproject.toml); shared editor settings in [
 
 Runs on every push and pull request to `main`, and can be started by hand.
 
-1. **Lint:** install ruff and black, then run `ruff check .` and `black --check .`. Tests do not run if this step fails.
-2. **Test (matrix: Python 3.12 and 3.14):** start a PostgreSQL service, create a virtual environment, install `requirements-dev.txt`, and run `run_tests.sh` (pytest with JUnit XML and coverage).
-3. **Upload reports:** JUnit and coverage XML files are saved as build artifacts for each Python version, even when tests fail.
-4. **Docker:** build the image, start a container and wait until `/docs` responds. This catches a broken Dockerfile before deployment.
-5. **Crash test (SQLite and PostgreSQL):** start the service with docker compose, kill it under load, restart it and fail the build if any accepted reading was lost.
+```mermaid
+flowchart LR
+    Lint[Lint] --> Test["Tests<br/>Py 3.12 + 3.14<br/>+ PostgreSQL"]
+    Lint --> E2E[Browser tests]
+    Lint --> Audit[pip-audit]
+    Test --> Docker["Docker build<br/>+ Trivy scan"]
+    Test --> Load["Load test<br/>p95 + error limits"]
+    Docker --> Crash["Crash test<br/>SQLite + PostgreSQL"]
+```
 
-![GitHub Actions run: lint, tests on two Python versions, Docker build](docs/images/ci.png)
+1. **Lint:** `ruff check .` and `black --check .`. Nothing else runs if this fails.
+2. **Tests (Python 3.12 and 3.14):** a PostgreSQL service is started; `run_tests.sh` runs 134 tests with coverage and fails below 95%. JUnit and coverage XML are saved as artifacts.
+3. **Browser tests:** Playwright installs Chromium and runs the dashboard tests. Traces are uploaded if a test fails, so the failure can be replayed step by step.
+4. **Dependency audit:** pip-audit checks every pinned package for known vulnerabilities.
+5. **Docker:** build the image, start it, wait for `/docs`, then scan the image with Trivy (fails on fixable critical vulnerabilities).
+6. **Load test:** Locust runs for 60 s with 20 users and fails the build if p95 > 200 ms or any request fails. The HTML report is saved.
+7. **Crash test (SQLite and PostgreSQL):** kill the service under load, restart it, fail if any accepted reading was lost.
+
+Dependabot opens weekly pull requests for Python packages, GitHub Actions and the Docker base image, and each one goes through the whole pipeline.
+
+![GitHub Actions run](docs/images/ci.png)
 
 ### Jenkins ([`Jenkinsfile`](Jenkinsfile))
 
-The same pipeline for teams that use Jenkins:
+An equivalent pipeline for teams that use Jenkins. It is not connected to a Jenkins server in this repository; GitHub Actions is the pipeline of record.
 
 1. **Setup Python:** create `.venv` and install `requirements-dev.txt`.
 2. **Lint:** run ruff and black.
@@ -278,32 +301,36 @@ Render is connected to the `main` branch. On each push it builds the [`Dockerfil
 
 ```text
 .
-├── streamwatch.py            # FastAPI app: endpoints, validation, alarms, storage
-├── network_client.py         # Timeout and retry helpers
-├── main.py                   # Small example function (first smoke test)
-├── test_streamwatch.py       # API, data, performance and concurrency tests
-├── test_storage.py           # Data survives a restart (SQLite file, PostgreSQL)
-├── test_dashboard.py         # Dashboard page, camera list and history endpoints
-├── static/dashboard.html     # Live alarm dashboard (plain HTML, CSS and JavaScript)
-├── test_network_client.py    # Timeout and retry tests with mocks
-├── test_stage_latency.py     # Processing-stage latency test
-├── test_main.py              # Smoke test
-├── locustfile.py             # Locust load-test scenario
-├── run_tests.sh              # pytest + JUnit XML + coverage (used by CI)
+├── streamwatch.py              # FastAPI app: endpoints, validation, alarms, storage
+├── static/dashboard.html       # Live alarm dashboard (plain HTML, CSS and JavaScript)
+├── tests/
+│   ├── conftest.py             # Shared fixtures: fresh app per test, post() helper
+│   ├── test_api.py             # Functional tests for every endpoint
+│   ├── test_alarms.py          # Alarm rule: boundary values, logging
+│   ├── test_validation.py      # Bad input: ranges, types, NaN/Infinity, odd ids
+│   ├── test_auth.py            # API key on every endpoint
+│   ├── test_properties.py      # Hypothesis property-based tests
+│   ├── test_contract.py        # Schemathesis OpenAPI contract tests
+│   ├── test_concurrency.py     # Parallel requests (regression for D1)
+│   ├── test_storage.py         # Restart with SQLite file and PostgreSQL
+│   ├── test_simulator.py       # Demo script: retries, readings
+│   └── e2e/                    # Playwright browser tests for the dashboard
+├── locustfile.py               # Load test with pass/fail limits
+├── run_tests.sh                # pytest + JUnit XML + coverage (used by CI)
 ├── scripts/
-│   ├── crash_test.sh         # Kill the API under load, check no data is lost
-│   ├── simulate_cameras.py   # Realistic telemetry for the dashboard demo
-│   ├── verify_cameras.py     # Post-load-test data check
-│   └── git_push.sh           # Test, then commit and push selected files
-├── docs/decisions/           # Decision records (storage choice)
-├── docs/images/              # README screenshots and dashboard GIF
-├── docker-compose.yml        # SQLite-volume and PostgreSQL setups
-├── .github/workflows/        # GitHub Actions pipeline
-├── Jenkinsfile               # Jenkins pipeline
-├── Dockerfile                # Production image (runtime deps only, non-root)
-├── requirements.txt          # Pinned runtime dependencies
-├── requirements-dev.txt      # Pinned test, lint and load-test tools
-└── pyproject.toml            # ruff, black and pytest settings
+│   ├── crash_test.sh           # Kill the API under load, check no data is lost
+│   ├── simulate_cameras.py     # Realistic telemetry for the dashboard demo
+│   └── verify_cameras.py       # Post-load-test data check
+├── TEST_PLAN.md                # Strategy, risks, traceability, defect log
+├── docs/decisions/             # Decision records (storage choice)
+├── docs/images/                # README screenshots and dashboard GIF
+├── docker-compose.yml          # SQLite-volume and PostgreSQL setups
+├── .github/                    # CI pipeline, Dependabot, PR template
+├── Jenkinsfile                 # Equivalent Jenkins pipeline
+├── Dockerfile                  # Production image (runtime deps only, non-root)
+├── requirements.txt            # Pinned runtime dependencies
+├── requirements-dev.txt        # Pinned test, lint, load-test and security tools
+└── pyproject.toml              # ruff, black, pytest and coverage settings
 ```
 
 ## Engineering case study: SQLite concurrency bug
@@ -318,14 +345,15 @@ sqlite3.DatabaseError: cannot start a transaction within a transaction
 
 **Fix.** A `threading.Lock` now wraps every database read and write, so only one thread uses the connection at a time.
 
-**Proof.** `test_concurrent_shared_api` sends 50 requests in parallel batches and checks that exactly 10 readings are stored per camera. It stays in the suite as a regression test.
+**Proof.** [`tests/test_concurrency.py`](tests/test_concurrency.py) sends 100 writes in parallel batches, plus mixed parallel reads and writes, and checks through the API that every reading was stored. It stays in the suite as a regression test (defect D1 in the [test plan](TEST_PLAN.md#5-defects-found)).
 
 ## Known limitations
 
 This is a portfolio and learning project, not a production monitoring system.
 
 - The live demo still uses in-memory storage, so its data is lost on restart. Persistent storage is ready (see [the decision record](docs/decisions/0001-persistent-storage.md)) but not switched on for the free deployment.
-- The API key is a fixed demo value.
+- Authentication is a single shared API key (set with `STREAMWATCH_API_KEY`), and the dashboard page contains it. It is fine for a demo, not for production.
+- There is no rate limiting and no length limit on stream ids. These and other open risks are listed in the [test plan](TEST_PLAN.md#7-open-risks-known-not-yet-fixed).
 - Render deploys on every push to `main`; it does not wait for CI to pass.
 - The free Render instance sleeps when idle.
 
@@ -334,13 +362,15 @@ This is a portfolio and learning project, not a production monitoring system.
 - [x] Persistent storage (SQLite file or PostgreSQL) with a crash test in CI
 - [x] Live alarm dashboard
 - [ ] Switch the live demo to Render PostgreSQL
-- [ ] Read the API key from an environment variable or secret store
+- [x] Read the API key from an environment variable
+- [x] Pydantic response models, with every error reply in the OpenAPI spec
+- [x] Locust run in CI with a latency and error budget
+- [x] Property-based, contract and browser tests
 - [ ] Add `/healthz` (liveness) and `/readyz` (readiness) endpoints
-- [ ] Add Pydantic response models so the API docs show response shapes
 - [ ] Deploy only after CI passes (Render deploy hook triggered from GitHub Actions)
 - [ ] Run a post-deployment smoke test against the live URL
 - [ ] Publish the Docker image to GitHub Container Registry
-- [ ] Add a short Locust run to CI with a latency budget
+- [ ] Limit `stream_id` length and add rate limiting
 
 ## Contributing
 

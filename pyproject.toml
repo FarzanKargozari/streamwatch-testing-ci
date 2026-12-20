@@ -1,6 +1,6 @@
 [project]
 name = "streamwatch"
-version = "1.3.0"
+version = "1.4.0"
 description = "FastAPI service for camera network telemetry with packet-loss alarms"
 requires-python = ">=3.12"
 license = "MIT"
@@ -20,8 +20,32 @@ select = ["E", "W", "F", "I", "B", "UP", "ANN"]
 ignore = ["B008"]  # FastAPI uses Header(...) as a default argument
 
 [tool.ruff.lint.per-file-ignores]
-"test_*.py" = ["ANN"]
+"tests/*.py" = ["ANN"]
 
 [tool.pytest.ini_options]
-testpaths = ["."]
-python_files = ["test_*.py"]
+testpaths = ["tests"]
+pythonpath = [".", "scripts"]
+addopts = "-m 'not e2e' --strict-markers"
+markers = [
+    "e2e: browser tests against a running server (run with: pytest -m e2e)",
+]
+filterwarnings = [
+    # Warnings from our own code fail the build. Warnings from libraries are
+    # shown in the summary but do not fail it: a library update must not
+    # turn CI red when nothing in this project changed.
+    "error::DeprecationWarning:streamwatch",
+    "error::DeprecationWarning:simulate_cameras",
+    "error::DeprecationWarning:tests",
+    # Known noise from FastAPI's TestClient import and pytest-base-url
+    "ignore:Using `httpx` with `starlette.testclient` is deprecated",
+    "ignore:Session-scoped fixtures defined as instance methods",
+]
+
+[tool.coverage.run]
+branch = true
+source = ["streamwatch", "simulate_cameras"]
+
+[tool.coverage.report]
+show_missing = true
+fail_under = 95
+exclude_also = ['if __name__ == "__main__":']

@@ -42,3 +42,8 @@ locust_*.html
 
 # Local experiments
 timeout_demo.py
+
+# Playwright traces and Locust reports from CI-style runs
+e2e-results/
+e2e-results.xml
+locust-report.html
