@@ -8,21 +8,24 @@ Thanks for your interest in StreamWatch! This is a small project, so the process
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements-dev.txt
+python -m playwright install chromium   # once, for the browser tests
 ```
 
 ## Before you open a pull request
 
 1. Create a branch from `main`.
-2. Add or update tests for any change in behavior.
+2. Add or update tests for any change in behavior. Tests live in `tests/`, grouped by area; shared fixtures are in `tests/conftest.py`. A bug fix starts with a test that fails without the fix.
 3. Make sure everything passes:
 
    ```bash
    ruff check .
    black --check .
-   bash run_tests.sh
+   bash run_tests.sh   # fails below 95% coverage
+   pytest -m e2e       # browser tests, if you changed the dashboard
    ```
 
-4. Add a line to the `Unreleased` section of [CHANGELOG.md](CHANGELOG.md).
+4. Add a line to the `Unreleased` section of [CHANGELOG.md](CHANGELOG.md), and update [TEST_PLAN.md](TEST_PLAN.md) if a requirement, risk or defect changed.
+5. Open a pull request. The template asks how the change was tested.
 
 ## Commit messages
 
