@@ -5,6 +5,37 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-20
+
+### Added
+- `TEST_PLAN.md`: scope, risks, test levels, requirement-to-test traceability, defect log and exit criteria.
+- Property-based tests (Hypothesis) and OpenAPI contract tests (Schemathesis).
+- Playwright browser tests for the dashboard, including a stored-XSS check.
+- Edge-case tests: boundary values, wrong types, NaN/Infinity, malformed bodies, odd stream ids, wrong HTTP methods, near-miss API keys.
+- Locust pass/fail limits (`--max-p95-ms`, `--max-fail-ratio`) and a read/write user mix; load test runs in CI.
+- CI jobs: browser tests, pip-audit, Trivy image scan, load test. Dependabot and a pull request template.
+- Coverage gate: the build fails below 95% branch coverage.
+- `STREAMWATCH_API_KEY` environment variable for the API key.
+- Pydantic response models; every error reply (400, 401, 404, 422) is documented in the OpenAPI spec.
+
+### Fixed
+- D2: `NaN` in a request crashed the API with HTTP 500 instead of returning 422.
+- D3: `Infinity` latency was accepted, stored and returned as `null`.
+- D4: strings and booleans (`"3"`, `true`) were silently accepted as numbers.
+- D5: 401, 404 and 400 replies were missing from the OpenAPI spec.
+- D6: an in-memory alarm list grew forever; alarms are now only logged.
+
+### Changed
+- Tests moved to `tests/` with shared fixtures in `conftest.py`, grouped by area.
+- Tests check stored data through the API instead of raw SQL.
+- `scripts/simulate_cameras.py` retries once on network errors and is unit tested.
+
+### Removed
+- Tests that did not test the product: the `get_weather` example, a latency test of a function defined inside the test, and two tests that only exercised `unittest.mock`.
+- `network_client.py` (not used by the app; its retry idea now lives in the simulator, with tests).
+- Response-time assertions inside unit tests (replaced by the Locust gate).
+- `scripts/git_push.sh` (pushed straight to `main`; changes now go through pull requests).
+
 ## [1.3.0] - 2026-12-16
 
 ### Added
