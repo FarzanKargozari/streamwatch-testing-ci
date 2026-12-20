@@ -18,12 +18,25 @@ import random
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Callable
+from typing import Any
 
 API_KEY = "training-key"  # demo key, same as in the README
 
 
-def send(url: str, camera: str, loss: float, latency: float) -> None:
-    """Post one reading. Network errors are printed, not raised."""
+def send(
+    url: str,
+    camera: str,
+    loss: float,
+    latency: float,
+    opener: Callable[..., Any] = urllib.request.urlopen,
+    retries: int = 1,
+) -> bool:
+    """Post one reading, retrying on network errors.
+
+    Returns True if the API accepted the reading. Errors are printed, never
+    raised, so one bad request cannot stop the simulation.
+    """
     body = json.dumps({"packet_loss_percent": loss, "latency_ms": latency}).encode()
     request = urllib.request.Request(
         f"{url}/api/streams/{camera}/telemetry",
@@ -31,11 +44,33 @@ def send(url: str, camera: str, loss: float, latency: float) -> None:
         headers={"Content-Type": "application/json", "x-api-key": API_KEY},
         method="POST",
     )
-    try:
-        with urllib.request.urlopen(request, timeout=5):
-            pass
-    except (urllib.error.URLError, TimeoutError) as error:
-        print(f"{camera}: could not send ({error})")
+    for attempt in range(retries + 1):
+        try:
+            with opener(request, timeout=5):
+                return True
+        except (urllib.error.URLError, TimeoutError) as error:
+            if attempt == retries:
+                print(f"{camera}: could not send ({error})")
+    return False
+
+
+def next_reading(rng: random.Random, bad_ticks_left: int) -> tuple[float, float, int]:
+    """Return (packet loss, latency, bad ticks left) for the next reading.
+
+    A healthy camera has low loss. Now and then a "bad patch" of 3 to 8
+    readings starts, with packet loss above the 2% alarm threshold.
+    """
+    if bad_ticks_left == 0 and rng.random() < 0.04:
+        bad_ticks_left = rng.randint(3, 8)
+
+    if bad_ticks_left > 0:
+        loss = round(rng.uniform(2.2, 9.0), 1)
+        latency = float(round(rng.uniform(120, 400)))
+        return loss, latency, bad_ticks_left - 1
+
+    loss = round(min(1.9, max(0.0, rng.gauss(0.5, 0.35))), 1)
+    latency = float(round(max(5.0, rng.gauss(25, 8))))
+    return loss, latency, 0
 
 
 def main() -> None:
@@ -57,18 +92,9 @@ def main() -> None:
     try:
         while end is None or time.monotonic() < end:
             for camera in cameras:
-                # Sometimes start a bad patch that lasts 3 to 8 readings
-                if bad_ticks_left[camera] == 0 and rng.random() < 0.04:
-                    bad_ticks_left[camera] = rng.randint(3, 8)
-
-                if bad_ticks_left[camera] > 0:
-                    bad_ticks_left[camera] -= 1
-                    loss = round(rng.uniform(2.2, 9.0), 1)
-                    latency = round(rng.uniform(120, 400))
-                else:
-                    loss = round(max(0.0, rng.gauss(0.5, 0.35)), 1)
-                    latency = round(max(5.0, rng.gauss(25, 8)))
-
+                loss, latency, bad_ticks_left[camera] = next_reading(
+                    rng, bad_ticks_left[camera]
+                )
                 send(args.url, camera, loss, latency)
             time.sleep(args.interval)
     except KeyboardInterrupt:
