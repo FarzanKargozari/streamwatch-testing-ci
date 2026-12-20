@@ -10,8 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from streamwatch import create_app
-
-AUTH = {"x-api-key": "training-key"}
+from tests.helpers import AUTH
 
 POSTGRES_URL = os.environ.get("STREAMWATCH_TEST_POSTGRES_URL")
 
@@ -62,12 +61,10 @@ def restart_and_check(db_url):
         second.state.db.close()
 
 
-# TEST: SQLite file keeps readings after a restart
 def test_sqlite_file_survives_restart(tmp_path):
     restart_and_check(str(tmp_path / "streamwatch.db"))
 
 
-# TEST: In-memory SQLite starts empty after a restart (the old behaviour)
 def test_memory_database_is_empty_after_restart():
     first = create_app(":memory:")
     with TestClient(first) as client:
@@ -83,7 +80,6 @@ def test_memory_database_is_empty_after_restart():
         second.state.db.close()
 
 
-# TEST: STREAMWATCH_DB environment variable picks the database
 def test_database_from_environment(tmp_path, monkeypatch):
     db_file = tmp_path / "from-env.db"
     monkeypatch.setenv("STREAMWATCH_DB", str(db_file))
@@ -98,7 +94,6 @@ def test_database_from_environment(tmp_path, monkeypatch):
     assert db_file.exists()
 
 
-# TEST: Stats endpoint needs the API key
 def test_stats_requires_api_key():
     app = create_app(":memory:")
     try:
@@ -122,6 +117,5 @@ def postgres_url():
     return POSTGRES_URL
 
 
-# TEST: PostgreSQL keeps readings after a restart
 def test_postgres_survives_restart(postgres_url):
     restart_and_check(postgres_url)
