@@ -49,8 +49,9 @@ wait_until_up
 before=$(stored)
 
 # 1. Start the load test in the background
-"$LOCUST" -f locustfile.py --headless -H "$base" -u "$USERS" -r 5 -t "$RUN_TIME" \
-  --csv "$out/run" > "$out/locust.log" 2>&1 &
+# Only camera users (writers) are needed: we count accepted readings.
+"$LOCUST" -f locustfile.py CameraUser --headless -H "$base" -u "$USERS" -r 5 \
+  -t "$RUN_TIME" --csv "$out/run" > "$out/locust.log" 2>&1 &
 locust_pid=$!
 
 # 2. Hard-kill the API in the middle of the load (like a power cut)
@@ -69,7 +70,7 @@ restart=$(python3 -c "print(f'{$(now) - $start:.2f}')")
 wait "$locust_pid" || true
 
 # 4. Compare what Locust saw accepted with what the database holds
-accepted=$(awk -F, '$2 == "Aggregated" {print $3 - $4}' "$out/run_stats.csv")
+accepted=$(awk -F, '$1 == "POST" {print $3 - $4}' "$out/run_stats.csv")
 after=$(stored)
 saved=$((after - before))
 lost=$(( accepted > saved ? accepted - saved : 0 ))
