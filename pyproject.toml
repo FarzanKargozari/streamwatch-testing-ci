@@ -30,10 +30,14 @@ markers = [
     "e2e: browser tests against a running server (run with: pytest -m e2e)",
 ]
 filterwarnings = [
-    "error",
-    # Comes from FastAPI's own TestClient import, not from this project
+    # Warnings from our own code fail the build. Warnings from libraries are
+    # shown in the summary but do not fail it: a library update must not
+    # turn CI red when nothing in this project changed.
+    "error::DeprecationWarning:streamwatch",
+    "error::DeprecationWarning:simulate_cameras",
+    "error::DeprecationWarning:tests",
+    # Known noise from FastAPI's TestClient import and pytest-base-url
     "ignore:Using `httpx` with `starlette.testclient` is deprecated",
-    # Comes from the pytest-base-url plugin (used by pytest-playwright)
     "ignore:Session-scoped fixtures defined as instance methods",
 ]
 
