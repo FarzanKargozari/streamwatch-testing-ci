@@ -2,7 +2,12 @@
 -r requirements.txt
 black==26.10.1
 httpx==0.28.1
+hypothesis==6.177.1
 locust==2.47.0
+pip-audit==2.10.1
+playwright==1.66.1
 pytest==9.2.0
 pytest-cov==7.1.0
+pytest-playwright==0.10.0
 ruff==0.17.6
+schemathesis==4.36.4
