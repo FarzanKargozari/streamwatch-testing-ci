@@ -12,6 +12,8 @@
 **API docs:** https://streamwatch-testing-ci.onrender.com/docs
 (free hosting, so the first request can take up to a minute while the service wakes up)
 
+The hosted demo runs in **demo mode**: the service feeds itself simulated readings for 6 cameras, so the dashboard always has data. No real cameras are connected, and the dashboard says so.
+
 ---
 
 ## Testing at a glance
@@ -20,7 +22,7 @@ Every number below is enforced by CI on every push, so the green CI badge means 
 
 | What | How | Gate in CI |
 |---|---|---|
-| **138 automated tests** | Unit, API, validation, auth, concurrency, storage, simulator | All must pass on Python 3.12 and 3.14 |
+| **147 automated tests** | Unit, API, validation, auth, concurrency, storage, simulator, demo mode | All must pass on Python 3.12 and 3.14 |
 | **Coverage** | Branch coverage of the app and the simulator | Build fails below **95%** |
 | **Property-based tests** | Hypothesis: ~800 generated inputs per run | No failing example |
 | **Contract tests** | Schemathesis checks every endpoint against the OpenAPI spec | No undocumented status code, no schema mismatch, no 5xx |
@@ -38,7 +40,7 @@ Every number below is enforced by CI on every push, so the green CI badge means 
 - **Reports health:** clients can ask for the latest reading and alarm state of any camera.
 - **Shows it live:** a dashboard at `/dashboard` turns a camera red the moment its packet loss reaches 2%, with a trend line and an alarm log.
 - **Keeps data through crashes:** readings can be stored in a SQLite file or PostgreSQL. A crash test kills the API under load and proves no accepted reading is lost.
-- **Ships safely:** linting, 138 tests, browser tests, a load test with pass/fail limits, security scans and the crash test all run in CI on every push.
+- **Ships safely:** linting, 147 tests, browser tests, a load test with pass/fail limits, security scans and the crash test all run in CI on every push.
 
 ## Architecture
 
@@ -128,6 +130,8 @@ docker run --rm -p 8000:8000 streamwatch
 | `/data/streamwatch.db` | SQLite file (mount a volume on `/data`) | kept |
 | `postgresql://user:pass@host:5432/db` | PostgreSQL | kept |
 
+Set **`STREAMWATCH_DEMO_CAMERAS=6`** to turn on demo mode: the service writes simulated readings for 6 cameras every second and keeps only the newest 300 per camera. It is off by default and is used only for the hosted demo.
+
 ```bash
 docker compose --profile sqlite up -d --build     # SQLite file on a volume, http://localhost:8000
 docker compose --profile postgres up -d --build   # PostgreSQL, http://localhost:8001
@@ -180,7 +184,7 @@ The full strategy is in **[TEST_PLAN.md](TEST_PLAN.md)**: scope, risks, test lev
 pip install -r requirements-dev.txt
 python -m playwright install chromium   # once, for the browser tests
 
-bash run_tests.sh      # 134 tests + JUnit XML + coverage (fails below 95%)
+bash run_tests.sh      # 143 tests + JUnit XML + coverage (fails below 95%)
 pytest -m e2e          # 4 Playwright browser tests (start their own server)
 ```
 
@@ -195,6 +199,7 @@ pytest -m e2e          # 4 Playwright browser tests (start their own server)
 | [`tests/test_concurrency.py`](tests/test_concurrency.py) | 100 parallel writes, mixed reads and writes | Regression test for defect D1 |
 | [`tests/test_storage.py`](tests/test_storage.py) | Data survives a restart (SQLite file, PostgreSQL) | Integration with real databases |
 | [`tests/test_simulator.py`](tests/test_simulator.py) | Retry logic and realistic readings of the demo script | Mocks, seeded randomness |
+| [`tests/test_demo.py`](tests/test_demo.py) | Demo mode: off by default, fills and labels the dashboard, prunes old readings, survives errors, matches the simulator script | Real app with a background thread, fakes |
 | [`tests/e2e/`](tests/e2e/test_dashboard_e2e.py) | A camera turns red at 2% and recovers; names cannot inject HTML | End-to-end in a real browser |
 
 **Do the tests really catch bugs?** To check the browser tests, I broke the dashboard on purpose in two ways. First, it used `innerHTML` for camera names. Second, the alarm used `> 2` instead of `>= 2`. Both browser tests failed as they should, and then the code was put back. A test that never fails proves nothing.
@@ -273,7 +278,7 @@ flowchart LR
 ```
 
 1. **Lint:** `ruff check .` and `black --check .`. Nothing else runs if this fails.
-2. **Tests (Python 3.12 and 3.14):** a PostgreSQL service is started; `run_tests.sh` runs 134 tests with coverage and fails below 95%. JUnit and coverage XML are saved as artifacts.
+2. **Tests (Python 3.12 and 3.14):** a PostgreSQL service is started; `run_tests.sh` runs 143 tests with coverage and fails below 95%. JUnit and coverage XML are saved as artifacts.
 3. **Browser tests:** Playwright installs Chromium and runs the dashboard tests. Traces are uploaded if a test fails, so the failure can be replayed step by step.
 4. **Dependency audit:** pip-audit checks every pinned package for known vulnerabilities.
 5. **Docker:** build the image, start it, wait for `/docs`, then scan the image with Trivy (fails on fixable critical vulnerabilities).
