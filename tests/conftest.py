@@ -13,7 +13,7 @@ from tests.helpers import API_KEY, AUTH
 @pytest.fixture
 def client() -> Iterator[TestClient]:
     """A fresh app with its own empty in-memory database."""
-    app = create_app(":memory:", api_key=API_KEY)
+    app = create_app(":memory:", api_key=API_KEY, demo_cameras=0)
     try:
         with TestClient(app) as test_client:
             yield test_client

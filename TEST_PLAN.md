@@ -82,6 +82,7 @@ purpose to prove a test catches it).
 | R14 | The dashboard turns a camera red at 2% and back when it recovers | `tests/e2e/test_dashboard_e2e.py::test_camera_turns_red_on_alarm_and_recovers` |
 | R15 | Stream names are shown as text, never run as HTML | `tests/e2e/test_dashboard_e2e.py::test_camera_name_cannot_inject_html` |
 | R16 | p95 latency ≤ 200 ms and 0% errors with 20 users | Locust job in CI (`--max-p95-ms 200 --max-fail-ratio 0`) |
+| R17 | Demo mode is off by default; when on, it fills the dashboard, labels the data as simulated and keeps memory flat | `test_demo.py` |
 
 ## 5. Defects found
 
