@@ -5,6 +5,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-20
+
+### Added
+- Demo mode (`STREAMWATCH_DEMO_CAMERAS`): the service feeds itself simulated readings, so the hosted dashboard is never empty. Off by default.
+- The dashboard says clearly when the camera data is simulated.
+- `tests/test_demo.py`: 9 tests, including one that keeps the service's camera model and `scripts/simulate_cameras.py` in sync.
+
+### Changed
+- Readings are stored through one shared function, used by the API and the demo feed.
+
 ## [1.4.0] - 2026-12-20
 
 ### Added

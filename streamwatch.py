@@ -12,15 +12,22 @@ Storage is chosen with the ``STREAMWATCH_DB`` environment variable:
 
 The API key is read from ``STREAMWATCH_API_KEY`` (default: the demo key
 ``training-key``).
+
+Demo mode: set ``STREAMWATCH_DEMO_CAMERAS`` (for example ``6``) and the
+service feeds itself simulated readings for that many cameras, so the hosted
+dashboard always has data. It is off by default.
 """
 
 import json
 import logging
 import math
 import os
+import random
 import sqlite3
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from pathlib import Path
-from threading import Lock
+from threading import Event, Lock, Thread
 from typing import Any
 
 from fastapi import FastAPI, Header, HTTPException, Query, Request
@@ -37,6 +44,9 @@ ALARM_THRESHOLD_PERCENT = 2
 
 # Default storage: in-memory SQLite
 DEFAULT_DB = ":memory:"
+
+# Demo mode: readings kept per simulated camera, so memory stays flat
+DEMO_KEEP_READINGS = 300
 
 # The live dashboard page
 DASHBOARD_FILE = Path(__file__).parent / "static" / "dashboard.html"
@@ -129,6 +139,71 @@ def is_alarm(packet_loss_percent: float) -> bool:
     return packet_loss_percent >= ALARM_THRESHOLD_PERCENT
 
 
+def simulated_reading(
+    rng: random.Random, bad_ticks_left: int
+) -> tuple[float, float, int]:
+    """Return (packet loss, latency, bad ticks left) for one simulated camera.
+
+    A healthy camera has low loss. Now and then a "bad patch" of 3 to 8
+    readings starts, with packet loss above the alarm threshold. It matches
+    ``next_reading`` in scripts/simulate_cameras.py (a test checks this).
+    """
+    if bad_ticks_left == 0 and rng.random() < 0.04:
+        bad_ticks_left = rng.randint(3, 8)
+
+    if bad_ticks_left > 0:
+        loss = round(rng.uniform(2.2, 9.0), 1)
+        latency = float(round(rng.uniform(120, 400)))
+        return loss, latency, bad_ticks_left - 1
+
+    loss = round(min(1.9, max(0.0, rng.gauss(0.5, 0.35))), 1)
+    latency = float(round(max(5.0, rng.gauss(25, 8))))
+    return loss, latency, 0
+
+
+class DemoFeed:
+    """Writes simulated readings for a few cameras, one round per tick.
+
+    Used only in demo mode, so the public dashboard is never empty. Old
+    readings of the simulated cameras are deleted, so memory stays flat.
+    """
+
+    def __init__(
+        self,
+        store: Callable[[str, float, float], None],
+        prune: Callable[[str, int], None],
+        cameras: int,
+        seed: int | None = None,
+    ) -> None:
+        self.store = store
+        self.prune = prune
+        self.cameras = [f"camera-{i}" for i in range(1, cameras + 1)]
+        self.rng = random.Random(seed)
+        self.bad_ticks_left = dict.fromkeys(self.cameras, 0)
+        self.ticks = 0
+
+    def tick(self) -> None:
+        """Store one reading per camera; prune old ones every 60 ticks."""
+        for camera in self.cameras:
+            loss, latency, self.bad_ticks_left[camera] = simulated_reading(
+                self.rng, self.bad_ticks_left[camera]
+            )
+            self.store(camera, loss, latency)
+        self.ticks += 1
+        if self.ticks % 60 == 0:
+            for camera in self.cameras:
+                self.prune(camera, DEMO_KEEP_READINGS)
+
+    def run(self, stop: Event, interval: float = 1.0) -> None:
+        """Tick until ``stop`` is set. Errors are logged, never raised."""
+        while not stop.is_set():
+            try:
+                self.tick()
+            except Exception:
+                logger.exception("Demo feed failed to store a reading")
+            stop.wait(interval)
+
+
 def connect(db_url: str) -> tuple[Any, str, str]:
     """Open the database named by ``db_url``.
 
@@ -146,23 +221,49 @@ def connect(db_url: str) -> tuple[Any, str, str]:
     return conn, "?", "id INTEGER PRIMARY KEY"
 
 
-def create_app(db_url: str | None = None, api_key: str | None = None) -> FastAPI:
+def create_app(
+    db_url: str | None = None,
+    api_key: str | None = None,
+    demo_cameras: int | None = None,
+) -> FastAPI:
     """Build a new StreamWatch app.
 
-    ``db_url`` overrides the ``STREAMWATCH_DB`` environment variable and
-    ``api_key`` overrides ``STREAMWATCH_API_KEY``. With the default in-memory
+    ``db_url`` overrides the ``STREAMWATCH_DB`` environment variable,
+    ``api_key`` overrides ``STREAMWATCH_API_KEY`` and ``demo_cameras``
+    overrides ``STREAMWATCH_DEMO_CAMERAS``. With the default in-memory
     database each call returns a fresh app, so tests never share data.
     """
     if db_url is None:
         db_url = os.environ.get("STREAMWATCH_DB", DEFAULT_DB)
     if api_key is None:
         api_key = os.environ.get("STREAMWATCH_API_KEY", DEFAULT_API_KEY)
+    if demo_cameras is None:
+        demo_cameras = int(os.environ.get("STREAMWATCH_DEMO_CAMERAS", "0"))
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        """Run the demo feed (if enabled) while the server is up."""
+        if demo_cameras <= 0:
+            yield
+            return
+        feed = DemoFeed(store_reading, prune_readings, demo_cameras)
+        stop = Event()
+        thread = Thread(target=feed.run, args=(stop,), daemon=True)
+        thread.start()
+        logger.info("Demo mode: simulating %d cameras", demo_cameras)
+        try:
+            yield
+        finally:
+            stop.set()
+            thread.join(timeout=5)
 
     app = FastAPI(
         title="StreamWatch",
         description="Camera network telemetry with packet-loss alarms.",
-        version="1.4.0",
+        version="1.5.0",
+        lifespan=lifespan,
     )
+    app.state.demo = demo_cameras > 0
 
     db, ph, id_column = connect(db_url)
 
@@ -180,6 +281,31 @@ def create_app(db_url: str | None = None, api_key: str | None = None) -> FastAPI
     db_lock = Lock()
 
     app.state.db = db
+
+    def store_reading(stream_id: str, loss: float, latency: float) -> None:
+        """Insert one reading. It is committed before this returns."""
+        with db_lock:
+            db.execute(
+                "INSERT INTO readings "
+                "(stream_id, packet_loss, latency_ms) "
+                f"VALUES ({ph}, {ph}, {ph})",
+                (stream_id, loss, latency),
+            )
+            db.commit()
+
+    def prune_readings(stream_id: str, keep: int) -> None:
+        """Delete all but the newest ``keep`` readings of one stream."""
+        with db_lock:
+            db.execute(
+                f"DELETE FROM readings WHERE stream_id = {ph} AND id NOT IN ("
+                f"SELECT id FROM readings WHERE stream_id = {ph} "
+                f"ORDER BY id DESC LIMIT {ph})",
+                (stream_id, stream_id, keep),
+            )
+            db.commit()
+
+    app.state.store_reading = store_reading
+    app.state.prune_readings = prune_readings
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(
@@ -211,16 +337,9 @@ def create_app(db_url: str | None = None, api_key: str | None = None) -> FastAPI
         """Store a new measurement and report whether it raised an alarm."""
         check_auth(x_api_key)
 
-        # Store telemetry safely in SQL. The reply is only sent after the
-        # commit, so an accepted reading is already on disk.
-        with db_lock:
-            db.execute(
-                "INSERT INTO readings "
-                "(stream_id, packet_loss, latency_ms) "
-                f"VALUES ({ph}, {ph}, {ph})",
-                (stream_id, reading.packet_loss_percent, reading.latency_ms),
-            )
-            db.commit()
+        # The reply is only sent after the commit, so an accepted reading
+        # is already on disk.
+        store_reading(stream_id, reading.packet_loss_percent, reading.latency_ms)
 
         # Detect excessive packet loss
         alarm = is_alarm(reading.packet_loss_percent)
@@ -338,6 +457,12 @@ def create_app(db_url: str | None = None, api_key: str | None = None) -> FastAPI
         """
         page = DASHBOARD_FILE.read_text(encoding="utf-8")
         page = page.replace('"training-key"', json.dumps(api_key))
+        if app.state.demo:
+            page = page.replace(
+                "<!-- demo-notice -->",
+                '<p class="demo-notice">Demo: the camera data is simulated by '
+                "the service itself, not sent by real cameras.</p>",
+            )
         return HTMLResponse(page)
 
     @app.get("/api/stats", responses=UNAUTHORIZED)
