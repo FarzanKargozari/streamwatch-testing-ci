@@ -1,6 +1,6 @@
 [project]
 name = "streamwatch"
-version = "1.5.0"
+version = "1.6.0"
 description = "FastAPI service for camera network telemetry with packet-loss alarms"
 requires-python = ">=3.12"
 license = "MIT"

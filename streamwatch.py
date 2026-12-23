@@ -6,8 +6,10 @@ threshold.
 
 Storage is chosen with the ``STREAMWATCH_DB`` environment variable:
 
-- not set or ``:memory:``: in-memory SQLite (data is lost on restart)
+- not set: SQLite file ``streamwatch.db`` in the working directory (the Docker
+  image sets ``/data/streamwatch.db``)
 - a file path, for example ``/data/streamwatch.db``: SQLite file on disk
+- ``:memory:``: in-memory SQLite, for tests (data is lost on restart)
 - a ``postgresql://`` URL: PostgreSQL
 
 The API key is read from ``STREAMWATCH_API_KEY`` (default: the demo key
@@ -42,8 +44,8 @@ DEFAULT_API_KEY = "training-key"
 # Packet loss (in percent) at or above this value raises an alarm
 ALARM_THRESHOLD_PERCENT = 2
 
-# Default storage: in-memory SQLite
-DEFAULT_DB = ":memory:"
+# Default storage: a SQLite file, so readings survive a crash or restart
+DEFAULT_DB = "streamwatch.db"
 
 # Demo mode: readings kept per simulated camera, so memory stays flat
 DEMO_KEEP_READINGS = 300
@@ -230,8 +232,8 @@ def create_app(
 
     ``db_url`` overrides the ``STREAMWATCH_DB`` environment variable,
     ``api_key`` overrides ``STREAMWATCH_API_KEY`` and ``demo_cameras``
-    overrides ``STREAMWATCH_DEMO_CAMERAS``. With the default in-memory
-    database each call returns a fresh app, so tests never share data.
+    overrides ``STREAMWATCH_DEMO_CAMERAS``. Tests pass ``":memory:"``, so
+    each of them gets a fresh app and they never share data.
     """
     if db_url is None:
         db_url = os.environ.get("STREAMWATCH_DB", DEFAULT_DB)
@@ -260,7 +262,7 @@ def create_app(
     app = FastAPI(
         title="StreamWatch",
         description="Camera network telemetry with packet-loss alarms.",
-        version="1.5.0",
+        version="1.6.0",
         lifespan=lifespan,
     )
     app.state.demo = demo_cameras > 0

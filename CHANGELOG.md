@@ -5,6 +5,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-22
+
+### Changed
+- Readings are saved in a SQLite file by default instead of in memory, so they survive a crash or restart. The Docker image uses `/data/streamwatch.db`; mount a volume on `/data` to keep the data when the container is removed. Set `STREAMWATCH_DB=:memory:` for the old behaviour.
+
 ## [1.5.0] - 2026-12-20
 
 ### Added
