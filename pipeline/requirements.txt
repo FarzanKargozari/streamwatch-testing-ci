@@ -7,5 +7,5 @@ snowflake-connector-python==5.4.0
 # Local runs and tests use DuckDB instead of Snowflake. Streamlit runs inside
 # Snowflake, so it is only needed here for local use and tests.
 duckdb==2.0.1
-streamlit==1.52.2
+streamlit==1.68.0
 pytest==9.2.0
