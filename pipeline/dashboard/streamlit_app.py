@@ -20,6 +20,9 @@ QUERY = """
     FROM camera_health_hourly
 """
 
+# Demo mode names its cameras like this. All other cameras are real.
+SIMULATED = r"camera-\d+"
+
 RANGES = {"Last 24 hours": 24, "Last 7 days": 24 * 7, "All data": None}
 
 
@@ -63,29 +66,29 @@ def summarize(data: pd.DataFrame, by: str) -> pd.DataFrame:
     return total.drop(columns=["loss_sum", "latency_sum"])
 
 
-def camera_chart(cameras: pd.DataFrame) -> alt.LayerChart:
-    """Bars: share of readings in alarm, worst camera first."""
+def camera_chart(cameras: pd.DataFrame, field: str, title: str) -> alt.LayerChart:
+    """Bars: one number per camera, highest first."""
     base = alt.Chart(cameras).encode(
-        y=alt.Y("camera_id:N", sort="-x", title=None),
-        x=alt.X("alarm_percent:Q", title="Readings in alarm (%)"),
+        y=alt.Y("camera_id:N", sort="-x", title=None, axis=alt.Axis(labelLimit=260)),
+        x=alt.X(f"{field}:Q", title=title),
         tooltip=[
             alt.Tooltip("camera_id:N", title="Camera"),
-            alt.Tooltip("alarm_percent:Q", title="In alarm (%)", format=".1f"),
-            alt.Tooltip("avg_loss:Q", title="Average packet loss (%)", format=".2f"),
-            alt.Tooltip("max_loss:Q", title="Highest packet loss (%)", format=".1f"),
-            alt.Tooltip("avg_latency:Q", title="Average latency (ms)", format=".0f"),
+            alt.Tooltip(f"{field}:Q", title=title, format=",.1f"),
+            alt.Tooltip("readings:Q", title="Readings", format=","),
         ],
     )
     bars = base.mark_bar(color=BLUE, height=14, cornerRadiusEnd=4)
     labels = base.mark_text(align="left", dx=5, color=GRAY).encode(
-        text=alt.Text("alarm_percent:Q", format=".0f")
+        text=alt.Text(f"{field}:Q", format=",.0f")
     )
     return (bars + labels).properties(width="container", height=alt.Step(22))
 
 
-def hourly_chart(hours: pd.DataFrame) -> alt.LayerChart:
-    """Line: average packet loss of all cameras, with the alarm threshold."""
-    line = (
+def hourly_chart(
+    hours: pd.DataFrame, field: str, title: str, limit: float | None = None
+) -> alt.LayerChart:
+    """Line: one number per hour for all cameras, with an optional limit."""
+    chart = (
         alt.Chart(hours)
         .mark_line(
             color=BLUE, strokeWidth=2, point=alt.OverlayMarkDef(size=64, color=BLUE)
@@ -94,60 +97,95 @@ def hourly_chart(hours: pd.DataFrame) -> alt.LayerChart:
             x=alt.X(
                 "hour_utc:T", title="Hour (UTC)", axis=alt.Axis(format="%b %d %H:%M")
             ),
-            y=alt.Y("avg_loss:Q", title="Average packet loss (%)"),
+            y=alt.Y(f"{field}:Q", title=title),
             tooltip=[
                 alt.Tooltip("hour_utc:T", title="Hour (UTC)", format="%b %d %H:%M"),
-                alt.Tooltip("avg_loss:Q", title="Average loss (%)", format=".2f"),
+                alt.Tooltip(f"{field}:Q", title=title, format=",.2f"),
                 alt.Tooltip("readings:Q", title="Readings", format=","),
             ],
         )
     )
-    limit = alt.Chart(pd.DataFrame({"y": [ALARM_THRESHOLD]}))
-    rule = limit.mark_rule(color=GRAY, strokeDash=[6, 4], strokeWidth=1.5).encode(
-        y="y:Q"
-    )
-    name = limit.mark_text(align="left", dy=-8, color=GRAY).encode(
-        y="y:Q", x=alt.value(4), text=alt.value(f"Alarm at {ALARM_THRESHOLD}%")
-    )
-    return (rule + line + name).properties(width="container", height=260)
+    if limit is not None:
+        base = alt.Chart(pd.DataFrame({"y": [limit]}))
+        rule = base.mark_rule(color=GRAY, strokeDash=[6, 4], strokeWidth=1.5)
+        name = base.mark_text(align="left", dy=-8, color=GRAY)
+        chart = (
+            rule.encode(y="y:Q")
+            + chart
+            + name.encode(y="y:Q", x=alt.value(4), text=alt.value(f"Alarm at {limit}%"))
+        )
+    return chart.properties(width="container", height=260)
+
+
+def choose_kind(data: pd.DataFrame) -> tuple[pd.DataFrame, bool]:
+    """Return the real or the simulated cameras, and whether they are real.
+
+    Mixing them would hide the real ones: the simulator raises far more alarms
+    and stores 300 times as many readings.
+    """
+    simulated = data["camera_id"].str.fullmatch(SIMULATED)
+    real = not simulated.all()
+    if real and simulated.any():
+        kinds = ["Real cameras", "Simulated cameras"]
+        real = st.radio("Cameras", kinds, horizontal=True) == kinds[0]
+    return data[~simulated if real else simulated], real
 
 
 def main() -> None:
     """Draw the page."""
     st.set_page_config(page_title="StreamWatch camera health", layout="wide")
     st.title("StreamWatch camera health")
-    st.caption(
-        "Hourly summary from Snowflake. Cameras named camera-1, camera-2, ... are "
-        "simulated, the others are real Ontario 511 traffic cameras."
-    )
-
     data = load()
     if data.empty:
         st.info("No data yet. The pipeline fills this table every hour.")
         return
+
+    data, real = choose_kind(data)
+    if real:
+        st.caption(
+            "Hourly summary from Snowflake. Real traffic cameras, data: Ontario 511, "
+            "Open Government Licence – Ontario."
+        )
+    else:
+        st.caption("Hourly summary from Snowflake. The camera data is simulated.")
 
     hours_back = RANGES[st.selectbox("Period", list(RANGES))]
     if hours_back:
         newest = data["hour_utc"].max()
         data = data[data["hour_utc"] > newest - pd.Timedelta(hours=hours_back)]
 
-    cameras = summarize(data, "camera_id").sort_values("alarm_percent", ascending=False)
-    worst = cameras.iloc[0]
+    order = "avg_latency" if real else "alarm_percent"
+    cameras = summarize(data, "camera_id").sort_values(order, ascending=False)
+    hours = summarize(data, "hour_utc")
     in_alarm = 100 * data["alarm_readings"].sum() / data["readings"].sum()
 
     tiles = st.columns(4)
     tiles[0].metric("Cameras", len(cameras))
     tiles[1].metric("Readings", f"{data['readings'].sum():,}")
     tiles[2].metric("Readings in alarm", f"{in_alarm:.1f}%")
-    tiles[3].metric("Most alarms", worst["camera_id"])
+    tiles[3].metric(
+        "Slowest camera" if real else "Most alarms", cameras.iloc[0]["camera_id"]
+    )
 
     left, right = st.columns(2)
-    with left:
-        st.subheader("Which cameras have the most alarms?")
-        st.altair_chart(camera_chart(cameras))
+    if real:
+        # Real cameras rarely fail, so their speed says more than their alarms
+        title = "Average response time (ms)"
+        with left:
+            st.subheader("Which cameras answer slowest?")
+            st.altair_chart(camera_chart(cameras, order, title))
+        with right:
+            st.subheader("How fast do cameras answer over time?")
+            st.altair_chart(hourly_chart(hours, order, title))
+    else:
+        with left:
+            st.subheader("Which cameras have the most alarms?")
+            st.altair_chart(camera_chart(cameras, order, "Readings in alarm (%)"))
+        with right:
+            st.subheader("How is packet loss over time?")
+            title = "Average packet loss (%)"
+            st.altair_chart(hourly_chart(hours, "avg_loss", title, ALARM_THRESHOLD))
     with right:
-        st.subheader("How is packet loss over time?")
-        st.altair_chart(hourly_chart(summarize(data, "hour_utc")))
         st.subheader("All cameras")
         st.dataframe(cameras.round(2), hide_index=True)
 

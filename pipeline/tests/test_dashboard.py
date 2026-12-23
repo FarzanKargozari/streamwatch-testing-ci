@@ -53,6 +53,33 @@ def test_totals_and_period_filter(table):
     assert metrics(app)["Readings"] == "1,000"
 
 
+def test_real_cameras_are_not_mixed_with_simulated_ones(table):
+    hour = datetime(2026, 1, 9, 12)
+    with duckdb.connect(str(table)) as conn:
+        conn.executemany(
+            "INSERT INTO camera_health_hourly VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            [
+                (hour, "camera-1", 3600, 2, 9, 50, 900, 25),
+                (hour, "Highway 401 at Bayview Avenue", 12, 0, 0, 120, 0, 0),
+                (hour, "Highway 3 in Hearthwood Tunnel", 12, 0, 0, 2400, 0, 0),
+            ],
+        )
+    app = AppTest.from_file(APP, default_timeout=30).run()
+    assert not app.exception
+    assert metrics(app) == {
+        "Cameras": "2",
+        "Readings": "24",
+        "Readings in alarm": "0.0%",
+        "Slowest camera": "Highway 3 in Hearthwood Tunnel",
+    }
+    assert "Open Government Licence" in app.caption[0].value
+
+    app.radio[0].set_value("Simulated cameras").run()
+    assert not app.exception
+    assert metrics(app)["Most alarms"] == "camera-1"
+    assert "simulated" in app.caption[0].value
+
+
 def test_small_integer_columns_do_not_overflow(table):
     """Snowflake returns small counts as int8, where 100 * 23 wraps around."""
     with duckdb.connect(str(table)) as conn:

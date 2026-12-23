@@ -1,18 +1,18 @@
 # StreamWatch
 
-**A tested, containerized FastAPI service that watches camera network health and raises an alarm when packet loss gets too high.**
+**Watches the health of real Ontario highway cameras: a tested FastAPI service, an hourly pipeline to Snowflake, and live dashboards.**
 
 [![CI](https://github.com/FarzanKargozari/streamwatch-testing-ci/actions/workflows/tests.yml/badge.svg)](https://github.com/FarzanKargozari/streamwatch-testing-ci/actions/workflows/tests.yml)
 ![Python](https://img.shields.io/badge/python-3.12%20%7C%203.14-blue)
 [![License: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](LICENSE)
 
-![Live alarm dashboard, recorded on the hosted demo: cameras turn red when packet loss reaches 2%](docs/images/dashboard.gif)
+![Live dashboard with real Ontario 511 traffic cameras](docs/images/real-cameras.png)
 
 **Live dashboard:** https://streamwatch-testing-ci.onrender.com/dashboard ·
 **API docs:** https://streamwatch-testing-ci.onrender.com/docs
 (free hosting, so the first request can take up to a minute while the service wakes up)
 
-The hosted dashboard watches **24 real traffic cameras** in Ontario, see [Real cameras](#real-cameras). The recording above was made earlier with simulated cameras.
+The hosted dashboard watches **24 real traffic cameras** in Ontario, see [Real cameras](#real-cameras).
 
 ---
 
@@ -109,7 +109,7 @@ In a second terminal, send realistic telemetry for six cameras. Now and then a c
 python scripts/simulate_cameras.py            # Ctrl+C to stop
 ```
 
-![Dashboard with three cameras in alarm](docs/images/dashboard.png)
+![Simulated cameras turn red when packet loss reaches 2%](docs/images/dashboard.gif)
 
 The page is one HTML file ([`static/dashboard.html`](static/dashboard.html)) with no build step and no frameworks. Every second it reads `GET /api/streams` and each camera's `/history`, then updates the cards, the trend lines and the alarm log. Camera names are inserted as text, never as HTML, so a stream id cannot inject code into the page.
 
@@ -225,6 +225,10 @@ pytest -m e2e          # 4 Playwright browser tests (start their own server)
 | [`tests/test_ontario.py`](tests/test_ontario.py) | Real cameras: choice, failed checks, stuck pictures, retries, the key is never logged | Fake Ontario 511 site and clock |
 | [`tests/test_demo.py`](tests/test_demo.py) | Demo mode: off by default, fills and labels the dashboard, prunes old readings, survives errors, matches the simulator script | Real app with a background thread, fakes |
 | [`tests/e2e/`](tests/e2e/test_dashboard_e2e.py) | A camera turns red at 2% and recovers; names cannot inject HTML | End-to-end in a real browser |
+
+This is what the browser test sees: packet loss reaches 2% and the camera turns red, then it recovers (slowed down).
+
+![Recording of the Playwright test: a camera goes from OK to ALARM and back](docs/images/playwright.gif)
 
 **Do the tests really catch bugs?** To check the browser tests, I broke the dashboard on purpose in two ways. First, it used `innerHTML` for camera names. Second, the alarm used `> 2` instead of `>= 2`. Both browser tests failed as they should, and then the code was put back. A test that never fails proves nothing.
 
@@ -354,7 +358,7 @@ To save credits, a run is skipped when there are no new readings, the X-Small wa
 
 To connect Snowflake, run [`snowflake_setup.sql`](pipeline/snowflake_setup.sql), add the repository secrets `SNOWFLAKE_ACCOUNT` and `SNOWFLAKE_PRIVATE_KEY`, and set the repository variable `PIPELINE_ENABLED` to `true`. The database address is the same secret as for the backup, `BACKUP_DATABASE_URL`.
 
-A small [Streamlit dashboard](pipeline/dashboard/streamlit_app.py) shows the summary table. It runs inside Snowflake, which reads the code from this repository ([`snowflake_dashboard.sql`](pipeline/snowflake_dashboard.sql)). It uses the same X-Small warehouse as the pipeline and goes to sleep after 5 minutes without visitors.
+A small [Streamlit dashboard](pipeline/dashboard/streamlit_app.py) shows the summary table, with real and simulated cameras kept apart. It runs inside Snowflake, which reads the code from this repository ([`snowflake_dashboard.sql`](pipeline/snowflake_dashboard.sql)). It uses the same X-Small warehouse as the pipeline and goes to sleep after 5 minutes without visitors.
 
 ![Camera health dashboard in Snowflake](docs/images/snowflake-dashboard.png)
 

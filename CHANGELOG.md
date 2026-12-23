@@ -5,6 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+- The Streamlit dashboard shows real and simulated cameras separately, and response times for the real ones.
+
 ### Added
 - Real cameras: with `ONTARIO_511_KEY` set, the service checks 24 Ontario 511 traffic cameras for failed checks, response time and stuck pictures.
 - Streamlit dashboard for the hourly camera summary (`pipeline/dashboard/`), running inside Snowflake.
