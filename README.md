@@ -305,6 +305,18 @@ An equivalent pipeline for teams that use Jenkins. It is not connected to a Jenk
 
 Render is connected to the `main` branch. On each push it builds the [`Dockerfile`](Dockerfile) and deploys the new container.
 
+### Database backup
+
+Render deletes a free PostgreSQL database about 30 days after it is created (plus a 14-day grace period). [`backup.yml`](.github/workflows/backup.yml) runs every day: it dumps the hosted database, **restores the dump into a throwaway database to prove it works**, and keeps it as a workflow artifact for 90 days. It needs the repository secret `BACKUP_DATABASE_URL` (Render's External Database URL).
+
+To move to a new database, download the latest artifact and run:
+
+```bash
+pg_restore --no-owner --no-privileges -d "$NEW_DATABASE_URL" streamwatch.dump
+```
+
+This repository is public, so anyone signed in to GitHub can download the artifacts. That is fine for simulated data only. GitHub also pauses scheduled workflows after 60 days without repository activity.
+
 ## Project structure
 
 ```text
@@ -326,6 +338,7 @@ Render is connected to the `main` branch. On each push it builds the [`Dockerfil
 ├── locustfile.py               # Load test with pass/fail limits
 ├── run_tests.sh                # pytest + JUnit XML + coverage (used by CI)
 ├── scripts/
+│   ├── backup_db.sh            # Dump PostgreSQL and test the restore
 │   ├── crash_test.sh           # Kill the API under load, check no data is lost
 │   ├── simulate_cameras.py     # Realistic telemetry for the dashboard demo
 │   └── verify_cameras.py       # Post-load-test data check
