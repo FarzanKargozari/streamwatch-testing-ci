@@ -22,11 +22,11 @@ Every number below is enforced by CI on every push, so the green CI badge means 
 
 | What | How | Gate in CI |
 |---|---|---|
-| **173 automated tests** | Unit, API, validation, auth, concurrency, storage, simulator, demo mode, real cameras | All must pass on Python 3.12 and 3.14 |
+| **177 automated tests** | Unit, API, validation, auth, concurrency, storage, simulator, demo mode, real cameras, browser | All must pass; everything except the browser tests runs on both Python 3.12 and 3.14 |
 | **Coverage** | Branch coverage of the app and the simulator | Build fails below **95%** |
 | **Property-based tests** | Hypothesis: ~800 generated inputs per run | No failing example |
 | **Contract tests** | Schemathesis checks every endpoint against the OpenAPI spec | No undocumented status code, no schema mismatch, no 5xx |
-| **Browser tests** | Playwright drives the dashboard in Chromium, including an XSS check | All must pass |
+| **4 browser tests** | Part of the 177: Playwright drives the dashboard in Chromium, including an XSS check | All must pass |
 | **Load test** | Locust, 20 users for 60 s, writers and readers | p95 ≤ 200 ms and 0% errors |
 | **Crash test** | Kill the API under load, restart, count readings | 0 accepted readings lost |
 | **Security** | pip-audit, Trivy image scan, Dependabot | No known or critical fixable vulnerabilities |
@@ -40,7 +40,7 @@ Every number below is enforced by CI on every push, so the green CI badge means 
 - **Reports health:** clients can ask for the latest reading and alarm state of any camera.
 - **Shows it live:** a dashboard at `/dashboard` turns a camera red the moment its packet loss reaches 2%, with a trend line and an alarm log.
 - **Keeps data through crashes:** readings can be stored in a SQLite file or PostgreSQL. A crash test kills the API under load and proves no accepted reading is lost.
-- **Ships safely:** linting, 173 tests, browser tests, a load test with pass/fail limits, security scans and the crash test all run in CI on every push.
+- **Ships safely:** linting, 177 tests (4 of them in a browser), a load test with pass/fail limits, security scans and the crash test all run in CI on every push.
 
 ## Architecture
 
