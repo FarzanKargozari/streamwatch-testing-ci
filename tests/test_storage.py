@@ -94,6 +94,16 @@ def test_database_from_environment(tmp_path, monkeypatch):
     assert db_file.exists()
 
 
+def test_default_storage_survives_restart(tmp_path, monkeypatch):
+    """With no settings at all, readings are on disk, not in memory."""
+    monkeypatch.delenv("STREAMWATCH_DB", raising=False)
+    monkeypatch.chdir(tmp_path)
+
+    restart_and_check(None)
+
+    assert (tmp_path / "streamwatch.db").exists()
+
+
 def test_stats_requires_api_key():
     app = create_app(":memory:")
     try:
