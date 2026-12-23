@@ -1,0 +1,77 @@
+name: Database backup
+
+# Every day: dump the hosted PostgreSQL database, check that the dump can be
+# restored, and keep it as a workflow artifact for 90 days.
+#
+# Needs the repository secret BACKUP_DATABASE_URL (Render: External Database URL).
+# On pull requests that change the backup, it runs against a test database.
+
+on:
+  schedule:
+    - cron: "17 9 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/backup.yml
+      - scripts/backup_db.sh
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    name: Back up and test restore
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: restore_check
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 15
+
+    env:
+      CHECK_URL: postgresql://postgres:test@localhost:5432/restore_check
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Create a test database (pull requests only)
+        if: github.event_name == 'pull_request'
+        run: |
+          docker run --rm --network host postgres:18-alpine psql "$CHECK_URL" -v ON_ERROR_STOP=1 \
+            -c "CREATE DATABASE source" \
+            -c "\c source" \
+            -c "CREATE TABLE readings (id BIGSERIAL PRIMARY KEY, stream_id TEXT NOT NULL, packet_loss REAL NOT NULL, latency_ms REAL NOT NULL)" \
+            -c "INSERT INTO readings (stream_id, packet_loss, latency_ms) SELECT 'camera-1', 1, 20 FROM generate_series(1, 25)"
+          echo "SOURCE_URL=postgresql://postgres:test@localhost:5432/source" >> "$GITHUB_ENV"
+
+      - name: Use the hosted database
+        if: github.event_name != 'pull_request'
+        env:
+          DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::error::Add the repository secret BACKUP_DATABASE_URL first"
+            exit 1
+          fi
+          echo "SOURCE_URL=$DATABASE_URL" >> "$GITHUB_ENV"
+
+      - name: Back up and test restore
+        run: bash scripts/backup_db.sh streamwatch.dump
+
+      - name: Keep the backup
+        uses: actions/upload-artifact@v7
+        with:
+          name: streamwatch-backup-${{ github.run_id }}
+          path: streamwatch.dump
+          retention-days: 90
