@@ -148,6 +148,8 @@ docker compose --profile monitoring up -d --build   # then open http://localhost
 
 This starts StreamWatch with 24 simulated cameras, Prometheus and Grafana. The API publishes its numbers on `/metrics` (it needs the API key), Prometheus collects them every 5 seconds, and Grafana opens straight on the [camera dashboard](monitoring/grafana/dashboards/cameras.json). There are [alerts](monitoring/alerts.yml) for high packet loss, a camera that stops sending, and the service being down. They are shown on the dashboard; no messages are sent.
 
+![Grafana dashboard with 24 simulated cameras](docs/images/grafana.png)
+
 ## API
 
 All data endpoints need the header `x-api-key`. The key comes from the `STREAMWATCH_API_KEY` environment variable; the default is the demo key `training-key`. This is demo authentication only. Every error reply (400, 401, 404, 422) is listed in the OpenAPI spec at `/docs`.

@@ -57,6 +57,11 @@ services:
   prometheus:
     image: prom/prometheus:v3.13.7
     profiles: ["monitoring"]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      # Show a gap soon after data stops. The default repeats the last value for 5 minutes
+      - --query.lookback-delta=30s
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
