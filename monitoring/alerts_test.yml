@@ -39,6 +39,24 @@ tests:
           - exp_labels: { camera: stopped, severity: critical }
             exp_annotations: { summary: "stopped has sent nothing for 1m 0s" }
 
+  - name: a picture that stays the same for more than an hour raises an alert
+    interval: 1m
+    input_series:
+      - series: streamwatch_picture_changed_timestamp_seconds{camera="stuck"}
+        values: "0x90"
+      - series: streamwatch_picture_changed_timestamp_seconds{camera="fresh"}
+        values: "0+60x90"
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: CameraPictureStuck
+        exp_alerts: []
+      - eval_time: 70m
+        alertname: CameraPictureStuck
+        exp_alerts:
+          - exp_labels: { camera: stuck, severity: warning }
+            exp_annotations:
+              summary: "stuck shows the same picture for 1h 10m 0s"
+
   - name: the service being down raises an alert
     interval: 5s
     input_series:

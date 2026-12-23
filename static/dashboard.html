@@ -55,6 +55,7 @@
   .name { font-weight: 600; }
   .badge { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; padding: 3px 8px; border-radius: 999px; }
   .badge.ok { color: var(--ok); background: var(--ok-soft); }
+  .badge.stuck { color: #d29922; background: rgba(210, 153, 34, 0.15); }
   .badge.alarm { color: var(--alarm); background: var(--alarm-soft); animation: blink 1s steps(2) infinite; }
   @keyframes blink { 50% { opacity: 0.55; } }
   .metrics { display: flex; gap: 22px; margin: 10px 0 6px; }
@@ -77,6 +78,7 @@
   code { background: #0b0f14; border: 1px solid var(--border); border-radius: 6px; padding: 2px 6px; color: var(--text); }
   footer { margin-top: 22px; color: var(--muted); font-size: 12px; }
   footer a { color: var(--accent); }
+  .demo-notice a { color: var(--accent); }
   .demo-notice { margin: 0 0 16px; padding: 8px 12px; border: 1px solid var(--muted);
                  border-radius: 8px; color: var(--muted); font-size: 13px; }
 
@@ -97,7 +99,7 @@
     <div class="tile"><div class="label">Cameras</div><div class="value" id="t-cameras">0</div></div>
     <div class="tile" id="tile-alarms"><div class="label">In alarm</div><div class="value" id="t-alarms">0</div></div>
     <div class="tile"><div class="label">Readings stored</div><div class="value" id="t-readings">0</div></div>
-    <div class="tile"><div class="label">Alarm at packet loss</div><div class="value">≥ 2%</div></div>
+    <div class="tile"><div class="label" id="t-rule">Alarm at packet loss</div><div class="value">≥ 2%</div></div>
   </section>
 
   <!-- demo-notice -->
@@ -116,7 +118,7 @@
   </div>
 
   <footer>
-    Refreshes every second from the REST API ·
+    Refreshes by itself from the REST API ·
     <a href="/docs">API docs</a> ·
     uses the demo API key, not real authentication
   </footer>
@@ -126,7 +128,11 @@
   // Demo-only key, same as in the README. Not real authentication.
   const HEADERS = { "x-api-key": "training-key" };
   const THRESHOLD = 2;
-  const REFRESH_MS = 1000;
+  const REAL_CAMERAS = false;   // the service writes true here for real cameras
+  const REFRESH_MS = REAL_CAMERAS ? 10000 : 1000;
+  const LOSS = REAL_CAMERAS ? "failed checks" : "packet loss";
+  const LATENCY = REAL_CAMERAS ? "response time" : "latency";
+  const STUCK_SECONDS = 3600;
   const SVG_NS = "http://www.w3.org/2000/svg";
 
   const cards = new Map();      // stream_id -> card elements
@@ -155,10 +161,10 @@
     const metrics = el("div", "metrics");
     const loss = el("div", "metric loss");
     const lossNum = el("div", "num");
-    loss.append(lossNum, el("div", "unit", "packet loss"));
+    loss.append(lossNum, el("div", "unit", LOSS));
     const lat = el("div", "metric");
     const latNum = el("div", "num");
-    lat.append(latNum, el("div", "unit", "latency"));
+    lat.append(latNum, el("div", "unit", LATENCY));
     metrics.append(loss, lat);
 
     const spark = document.createElementNS(SVG_NS, "svg");
@@ -169,10 +175,11 @@
 
     const foot = el("div", "foot");
     const count = el("span");
-    foot.append(el("span", "", "loss trend"), count);
+    const note = el("span", "", "loss trend");
+    foot.append(note, count);
 
     card.append(top, metrics, spark, foot);
-    return { card, badge, lossNum, latNum, spark, count };
+    return { card, badge, lossNum, latNum, spark, count, note };
   }
 
   function drawSpark(svg, history, alarm, id) {
@@ -197,7 +204,14 @@
     line.setAttribute("stroke-linejoin", "round");
 
     svg.append(limit, line);
-    svg.setAttribute("aria-label", id + " packet loss trend, latest " + values[values.length - 1] + "%");
+    svg.setAttribute("aria-label", id + " " + LOSS + " trend, latest " + values[values.length - 1] + "%");
+  }
+
+  function pictureNote(seconds) {
+    if (seconds === null) return "no picture yet";
+    const minutes = Math.round(seconds / 60);
+    if (minutes < 1) return "new picture just now";
+    return "same picture for " + (minutes < 120 ? minutes + " min" : Math.round(minutes / 60) + " h");
   }
 
   function logEvent(id, alarm, loss) {
@@ -205,7 +219,7 @@
     const time = new Date().toLocaleTimeString([], { hour12: false });
     item.append(el("span", "t", time));
     item.append(el("span", alarm ? "in" : "out",
-      alarm ? id + " ALARM: " + loss.toFixed(1) + "% loss" : id + " recovered"));
+      alarm ? id + " ALARM: " + loss.toFixed(1) + "% " + (REAL_CAMERAS ? "failed" : "loss") : id + " recovered"));
     const log = document.getElementById("log");
     log.prepend(item);
     while (log.children.length > 60) log.lastChild.remove();
@@ -239,8 +253,10 @@
         }
         const c = cards.get(s.stream_id);
         c.card.classList.toggle("alarm", s.alarm);
-        c.badge.className = "badge " + (s.alarm ? "alarm" : "ok");
-        c.badge.textContent = s.alarm ? "ALARM" : "OK";
+        const stuck = s.picture_age_seconds !== null && s.picture_age_seconds >= STUCK_SECONDS;
+        c.badge.className = "badge " + (s.alarm ? "alarm" : stuck ? "stuck" : "ok");
+        c.badge.textContent = s.alarm ? "ALARM" : stuck ? "STUCK" : "OK";
+        if (REAL_CAMERAS) c.note.textContent = pictureNote(s.picture_age_seconds);
         c.lossNum.textContent = s.packet_loss_percent.toFixed(1) + "%";
         c.latNum.textContent = Math.round(s.latency_ms) + " ms";
         c.count.textContent = s.readings + " readings";
@@ -267,6 +283,7 @@
     }
   }
 
+  document.getElementById("t-rule").textContent = "Alarm at " + LOSS;
   refresh();
 </script>
 </body>

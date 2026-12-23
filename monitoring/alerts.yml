@@ -17,6 +17,14 @@ groups:
         annotations:
           summary: "{{ $labels.camera }} has sent nothing for {{ $value | humanizeDuration }}"
 
+      # Only real cameras have pictures. The site still answers, with an old one
+      - alert: CameraPictureStuck
+        expr: time() - streamwatch_picture_changed_timestamp_seconds > 3600
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.camera }} shows the same picture for {{ $value | humanizeDuration }}"
+
       - alert: StreamWatchDown
         expr: up{job="streamwatch"} == 0
         for: 30s

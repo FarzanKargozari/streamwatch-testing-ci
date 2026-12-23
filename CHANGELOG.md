@@ -6,6 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Real cameras: with `ONTARIO_511_KEY` set, the service checks 24 Ontario 511 traffic cameras for failed checks, response time and stuck pictures.
 - Streamlit dashboard for the hourly camera summary (`pipeline/dashboard/`), running inside Snowflake.
 - `/metrics` endpoint for Prometheus, with alert rules and a Grafana dashboard (`docker compose --profile monitoring up`).
 

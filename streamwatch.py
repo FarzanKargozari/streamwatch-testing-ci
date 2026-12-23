@@ -18,6 +18,9 @@ The API key is read from ``STREAMWATCH_API_KEY`` (default: the demo key
 Demo mode: set ``STREAMWATCH_DEMO_CAMERAS`` (for example ``6``) and the
 service feeds itself simulated readings for that many cameras, so the hosted
 dashboard always has data. It is off by default.
+
+Real cameras: set ``ONTARIO_511_KEY`` (a free Ontario 511 developer key) and
+the service checks real traffic cameras instead, see ``ontario.py``.
 """
 
 import json
@@ -46,6 +49,8 @@ from prometheus_client import (
 )
 from pydantic import BaseModel, Field
 
+from ontario import OntarioFeed
+
 # Demo API key, used when STREAMWATCH_API_KEY is not set.
 DEFAULT_API_KEY = "training-key"
 
@@ -62,6 +67,15 @@ DEMO_KEEP_READINGS = 7200
 # The live dashboard page
 DASHBOARD_FILE = Path(__file__).parent / "static" / "dashboard.html"
 
+# What the dashboard says when it shows real cameras
+REAL_CAMERAS_JS = "const REAL_CAMERAS = true"
+REAL_CAMERAS_NOTICE = (
+    '<p class="demo-notice">Real traffic cameras, checked every 5 minutes. '
+    "Failed checks: share of the last half hour. Data: "
+    '<a href="https://511on.ca">Ontario 511</a>, '
+    '<a href="https://www.ontario.ca/page/open-government-licence-ontario">'
+    "Open Government Licence – Ontario</a>.</p>"
+)
 
 logger = logging.getLogger("streamwatch")
 
@@ -95,9 +109,14 @@ class StreamHealth(BaseModel):
 
 
 class StreamSummary(StreamHealth):
-    """Latest reading of one stream plus how many readings it has."""
+    """Latest reading of one stream plus how many readings it has.
+
+    ``picture_age_seconds`` is only known for real cameras: the time since
+    their picture last changed. An old picture means the camera is stuck.
+    """
 
     readings: int
+    picture_age_seconds: float | None = None
 
 
 class HistoryPoint(BaseModel):
@@ -213,6 +232,13 @@ class Metrics:
             registry=self.registry,
         )
 
+        self.picture_changed = Gauge(
+            "streamwatch_picture_changed_timestamp_seconds",
+            "Unix time when the picture of a real camera last changed",
+            labels,
+            registry=self.registry,
+        )
+
     def record(self, camera: str, loss: float, latency: float) -> None:
         """Count one stored reading."""
         self.loss.labels(camera).set(loss)
@@ -297,13 +323,16 @@ def create_app(
     db_url: str | None = None,
     api_key: str | None = None,
     demo_cameras: int | None = None,
+    ontario_key: str | None = None,
 ) -> FastAPI:
     """Build a new StreamWatch app.
 
     ``db_url`` overrides the ``STREAMWATCH_DB`` environment variable,
     ``api_key`` overrides ``STREAMWATCH_API_KEY`` and ``demo_cameras``
-    overrides ``STREAMWATCH_DEMO_CAMERAS``. Tests pass ``":memory:"``, so
-    each of them gets a fresh app and they never share data.
+    overrides ``STREAMWATCH_DEMO_CAMERAS``. ``ontario_key`` overrides
+    ``ONTARIO_511_KEY`` and switches the simulated cameras off.
+    Tests pass ``":memory:"``, so each of them gets a fresh app and they never
+    share data.
     """
     if db_url is None:
         db_url = os.environ.get("STREAMWATCH_DB", DEFAULT_DB)
@@ -311,18 +340,25 @@ def create_app(
         api_key = os.environ.get("STREAMWATCH_API_KEY", DEFAULT_API_KEY)
     if demo_cameras is None:
         demo_cameras = int(os.environ.get("STREAMWATCH_DEMO_CAMERAS", "0"))
+    if ontario_key is None:
+        ontario_key = os.environ.get("ONTARIO_511_KEY", "")
+    if ontario_key:
+        demo_cameras = 0
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        """Run the demo feed (if enabled) while the server is up."""
-        if demo_cameras <= 0:
+        """Run the camera feed (if one is enabled) while the server is up."""
+        if ontario:
+            feed = ontario
+        elif demo_cameras > 0:
+            feed = DemoFeed(store_reading, prune_readings, demo_cameras)
+            logger.info("Demo mode: simulating %d cameras", demo_cameras)
+        else:
             yield
             return
-        feed = DemoFeed(store_reading, prune_readings, demo_cameras)
         stop = Event()
         thread = Thread(target=feed.run, args=(stop,), daemon=True)
         thread.start()
-        logger.info("Demo mode: simulating %d cameras", demo_cameras)
         try:
             yield
         finally:
@@ -332,7 +368,7 @@ def create_app(
     app = FastAPI(
         title="StreamWatch",
         description="Camera network telemetry with packet-loss alarms.",
-        version="1.7.0",
+        version="1.8.0",
         lifespan=lifespan,
     )
     app.state.demo = demo_cameras > 0
@@ -381,6 +417,15 @@ def create_app(
                 (stream_id, stream_id, keep),
             )
             db.commit()
+
+    ontario = None
+    if ontario_key:
+        ontario = OntarioFeed(
+            ontario_key,
+            store_reading,
+            lambda name: metrics.picture_changed.labels(name).set_to_current_time(),
+        )
+    app.state.ontario = ontario
 
     app.state.store_reading = store_reading
     app.state.prune_readings = prune_readings
@@ -465,7 +510,11 @@ def create_app(
     def list_streams(
         x_api_key: str | None = Header(default=None),
     ) -> list[StreamSummary]:
-        """Return every stream with its latest reading, sorted by stream id."""
+        """Return every stream with its latest reading, sorted by stream id.
+
+        With real cameras on, only those are listed: the database can still
+        hold readings of the simulated cameras from before.
+        """
         check_auth(x_api_key)
 
         with db_lock:
@@ -487,8 +536,10 @@ def create_app(
                 latency_ms=latency,
                 alarm=is_alarm(loss),
                 readings=count,
+                picture_age_seconds=ontario.picture_age(stream_id) if ontario else None,
             )
             for stream_id, loss, latency, count in rows
+            if ontario is None or stream_id in ontario.cameras
         ]
 
     @app.get(
@@ -535,6 +586,9 @@ def create_app(
         """
         page = DASHBOARD_FILE.read_text(encoding="utf-8")
         page = page.replace('"training-key"', json.dumps(api_key))
+        if ontario:
+            page = page.replace("const REAL_CAMERAS = false", REAL_CAMERAS_JS)
+            page = page.replace("<!-- demo-notice -->", REAL_CAMERAS_NOTICE)
         if app.state.demo:
             page = page.replace(
                 "<!-- demo-notice -->",

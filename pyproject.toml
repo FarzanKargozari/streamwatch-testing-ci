@@ -1,6 +1,6 @@
 [project]
 name = "streamwatch"
-version = "1.7.0"
+version = "1.8.0"
 description = "FastAPI service for camera network telemetry with packet-loss alarms"
 requires-python = ">=3.12"
 license = "MIT"
@@ -37,6 +37,7 @@ filterwarnings = [
     # shown in the summary but do not fail it: a library update must not
     # turn CI red when nothing in this project changed.
     "error::DeprecationWarning:streamwatch",
+    "error::DeprecationWarning:ontario",
     "error::DeprecationWarning:simulate_cameras",
     "error::DeprecationWarning:tests",
     # Known noise from FastAPI's TestClient import and pytest-base-url
@@ -46,7 +47,7 @@ filterwarnings = [
 
 [tool.coverage.run]
 branch = true
-source = ["streamwatch", "simulate_cameras"]
+source = ["streamwatch", "ontario", "simulate_cameras"]
 
 [tool.coverage.report]
 show_missing = true

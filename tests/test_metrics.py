@@ -63,7 +63,9 @@ def test_dashboard_and_alerts_only_use_metrics_that_exist(client, post):
     post("camera-1")
     exported = set(
         re.findall(
-            r"^(streamwatch_\w+)", client.get("/metrics", headers=AUTH).text, re.M
+            r"^# TYPE (streamwatch_\w+)",
+            client.get("/metrics", headers=AUTH).text,
+            re.M,
         )
     )
     for file in ("grafana/dashboards/cameras.json", "alerts.yml"):

@@ -10,7 +10,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY streamwatch.py .
+COPY streamwatch.py ontario.py ./
 COPY static/ static/
 
 # Readings are saved in a SQLite file, so they survive a crash or restart.

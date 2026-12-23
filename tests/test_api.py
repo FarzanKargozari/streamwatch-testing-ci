@@ -53,6 +53,7 @@ def test_stream_list_shows_latest_reading_per_camera_sorted(client, post):
             "latency_ms": 90,
             "alarm": True,
             "readings": 2,
+            "picture_age_seconds": None,
         },
         {
             "stream_id": "camera-2",
@@ -60,6 +61,7 @@ def test_stream_list_shows_latest_reading_per_camera_sorted(client, post):
             "latency_ms": 12,
             "alarm": False,
             "readings": 1,
+            "picture_age_seconds": None,
         },
     ]
 

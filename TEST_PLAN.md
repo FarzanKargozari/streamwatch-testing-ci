@@ -20,7 +20,7 @@ to a requirement or a risk.
 
 | Not tested | Why |
 |---|---|
-| Real camera hardware and networks | Cameras are simulated; the API contract is what matters here |
+| Real camera hardware and the Ontario 511 site | Tests use a fake site, so they are repeatable and do not load a public service |
 | Production authentication (OAuth, rotation) | The API key is a demo feature by design |
 | Render hosting itself | Third-party platform; checked by hand after deploys |
 | Browsers other than Chromium | One engine keeps CI fast; the page uses only standard DOM APIs |
@@ -83,6 +83,7 @@ purpose to prove a test catches it).
 | R15 | Stream names are shown as text, never run as HTML | `tests/e2e/test_dashboard_e2e.py::test_camera_name_cannot_inject_html` |
 | R16 | p95 latency ≤ 200 ms and 0% errors with 20 users | Locust job in CI (`--max-p95-ms 200 --max-fail-ratio 0`) |
 | R17 | Demo mode is off by default; when on, it fills the dashboard, labels the data as simulated and keeps memory flat | `test_demo.py` |
+| R18 | Real cameras: a missing picture counts as a failed check, an unchanged picture is reported, and the developer key never reaches the logs or the page | `test_ontario.py` |
 
 ## 5. Defects found
 
