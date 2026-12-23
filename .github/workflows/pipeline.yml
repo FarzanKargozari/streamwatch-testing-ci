@@ -1,0 +1,73 @@
+name: Data pipeline
+
+# Tests the Dagster pipeline when it changes. Every hour it also copies new
+# readings to Snowflake, once the repository variable PIPELINE_ENABLED is "true".
+
+on:
+  schedule:
+    - cron: "7 * * * *"
+  workflow_dispatch:
+  pull_request:
+    paths: ["pipeline/**", ".github/workflows/pipeline.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pipeline-${{ github.event_name }}-${{ github.ref }}
+
+jobs:
+  test:
+    name: Pipeline tests
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 15
+    defaults:
+      run:
+        working-directory: pipeline
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: pipeline/requirements.txt
+      - run: python -m pip install -r requirements.txt
+      - run: python -m pytest
+        env:
+          SOURCE_DATABASE_URL: postgresql://postgres:test@localhost:5432/postgres
+
+  run:
+    name: Copy readings to Snowflake
+    if: github.event_name != 'pull_request' && vars.PIPELINE_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: pipeline
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: pipeline/requirements.txt
+      - run: python -m pip install -r requirements.txt
+      - name: Run the Dagster job
+        run: dagster job execute -m streamwatch_pipeline.definitions -j hourly_camera_health
+        env:
+          SOURCE_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+          SNOWFLAKE_ACCOUNT: ${{ secrets.SNOWFLAKE_ACCOUNT }}
+          SNOWFLAKE_PRIVATE_KEY: ${{ secrets.SNOWFLAKE_PRIVATE_KEY }}

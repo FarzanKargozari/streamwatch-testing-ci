@@ -5,6 +5,8 @@ The PostgreSQL tests run only when ``STREAMWATCH_TEST_POSTGRES_URL`` is set
 """
 
 import os
+import sqlite3
+from datetime import datetime
 
 import pytest
 from fastapi.testclient import TestClient
@@ -102,6 +104,32 @@ def test_default_storage_survives_restart(tmp_path, monkeypatch):
     restart_and_check(None)
 
     assert (tmp_path / "streamwatch.db").exists()
+
+
+def test_database_from_an_older_version_is_upgraded(tmp_path):
+    """Before 1.7.0 there was no recorded_at column. Old data must survive."""
+    db_file = tmp_path / "old.db"
+    old = sqlite3.connect(db_file)
+    old.execute(
+        "CREATE TABLE readings (id INTEGER PRIMARY KEY, stream_id TEXT NOT NULL, "
+        "packet_loss REAL NOT NULL, latency_ms REAL NOT NULL)"
+    )
+    old.execute("INSERT INTO readings VALUES (1, 'camera-01', 1, 20)")
+    old.commit()
+    old.close()
+
+    for _ in range(2):  # the upgrade must also be safe to run again
+        app = create_app(str(db_file))
+        with TestClient(app) as client:
+            assert post_reading(client, "camera-01", 3).status_code == 201
+        app.state.db.close()
+
+    new = sqlite3.connect(db_file)
+    times = [row[0] for row in new.execute("SELECT recorded_at FROM readings")]
+    new.close()
+    assert times[0] is None
+    assert all(datetime.fromisoformat(t).tzinfo is not None for t in times[1:])
+    assert len(times) == 3
 
 
 def test_stats_requires_api_key():

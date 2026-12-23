@@ -1,0 +1,19 @@
+[project]
+name = "streamwatch-pipeline"
+version = "0.1.0"
+description = "Hourly Dagster pipeline from the StreamWatch database to Snowflake"
+requires-python = ">=3.12"
+
+[tool.dagster]
+module_name = "streamwatch_pipeline.definitions"
+
+[tool.black]
+line-length = 88
+target-version = ["py312"]
+
+[tool.ruff]
+extend = "../pyproject.toml"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
