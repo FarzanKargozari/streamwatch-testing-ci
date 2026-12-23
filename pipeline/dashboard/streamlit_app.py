@@ -160,9 +160,11 @@ def main() -> None:
     tiles[0].metric("Cameras", len(cameras))
     tiles[1].metric("Readings", f"{data['readings'].sum():,}")
     tiles[2].metric("Readings in alarm", f"{in_alarm:.1f}%")
-    tiles[3].metric(
-        "Slowest camera" if real else "Most alarms", cameras.iloc[0]["camera_id"]
-    )
+    first = cameras.iloc[0]
+    if real:  # real names are too long for a tile, the chart shows them
+        tiles[3].metric("Slowest camera", f"{first['avg_latency']:,.0f} ms")
+    else:
+        tiles[3].metric("Most alarms", first["camera_id"])
 
     left, right = st.columns(2)
     if real:

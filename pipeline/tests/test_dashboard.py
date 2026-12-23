@@ -70,8 +70,10 @@ def test_simulated_cameras_are_left_out_when_there_are_real_ones(table):
         "Cameras": "2",
         "Readings": "24",
         "Readings in alarm": "0.0%",
-        "Slowest camera": "Highway 3 in Hearthwood Tunnel",
+        "Slowest camera": "2,400 ms",
     }
+    table = app.dataframe[0].value
+    assert table["camera_id"].iloc[0] == "Highway 3 in Hearthwood Tunnel"
     assert "Open Government Licence" in app.caption[0].value
 
 
