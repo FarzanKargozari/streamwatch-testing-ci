@@ -1,0 +1,55 @@
+# Run: promtool test rules monitoring/alerts_test.yml
+rule_files:
+  - alerts.yml
+
+evaluation_interval: 5s
+
+tests:
+  - name: high loss raises an alert, a short peak does not
+    interval: 5s
+    input_series:
+      - series: streamwatch_packet_loss_percent{camera="bad"}
+        values: "5x60"
+      - series: streamwatch_packet_loss_percent{camera="peak"}
+        values: "0x20 9 9 0x40"
+    alert_rule_test:
+      - eval_time: 25s
+        alertname: CameraPacketLossHigh
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: CameraPacketLossHigh
+        exp_alerts:
+          - exp_labels: { camera: bad, severity: warning }
+            exp_annotations: { summary: "bad has 5% packet loss" }
+
+  - name: a camera that stops sending raises an alert
+    interval: 5s
+    input_series:
+      - series: streamwatch_last_reading_timestamp_seconds{camera="stopped"}
+        values: "0x60"
+      - series: streamwatch_last_reading_timestamp_seconds{camera="working"}
+        values: "0+5x60"
+    alert_rule_test:
+      - eval_time: 30s
+        alertname: CameraSilent
+        exp_alerts: []
+      - eval_time: 1m
+        alertname: CameraSilent
+        exp_alerts:
+          - exp_labels: { camera: stopped, severity: critical }
+            exp_annotations: { summary: "stopped has sent nothing for 1m 0s" }
+
+  - name: the service being down raises an alert
+    interval: 5s
+    input_series:
+      - series: up{job="streamwatch"}
+        values: "1x5 0x30"
+    alert_rule_test:
+      - eval_time: 25s
+        alertname: StreamWatchDown
+        exp_alerts: []
+      - eval_time: 90s
+        alertname: StreamWatchDown
+        exp_alerts:
+          - exp_labels: { job: streamwatch, severity: critical }
+            exp_annotations: { summary: StreamWatch does not answer }

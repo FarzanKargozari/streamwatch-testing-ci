@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 - Streamlit dashboard for the hourly camera summary (`pipeline/dashboard/`), running inside Snowflake.
+- `/metrics` endpoint for Prometheus, with alert rules and a Grafana dashboard (`docker compose --profile monitoring up`).
 
 ## [1.7.0] - 2026-12-22
 

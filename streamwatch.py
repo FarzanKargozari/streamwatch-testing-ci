@@ -36,7 +36,14 @@ from typing import Any
 from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from prometheus_client import (
+    CONTENT_TYPE_LATEST,
+    CollectorRegistry,
+    Counter,
+    Gauge,
+    generate_latest,
+)
 from pydantic import BaseModel, Field
 
 # Demo API key, used when STREAMWATCH_API_KEY is not set.
@@ -163,6 +170,56 @@ def simulated_reading(
     loss = round(min(1.9, max(0.0, rng.gauss(0.5, 0.35))), 1)
     latency = float(round(max(5.0, rng.gauss(25, 8))))
     return loss, latency, 0
+
+
+class Metrics:
+    """Prometheus metrics, one set per app so tests do not share numbers.
+
+    The numbers start at zero when the service starts. Prometheus handles
+    such counter resets itself.
+    """
+
+    def __init__(self) -> None:
+        self.registry = CollectorRegistry()
+        labels = ["camera"]
+        self.loss = Gauge(
+            "streamwatch_packet_loss_percent",
+            "Packet loss of the newest reading",
+            labels,
+            registry=self.registry,
+        )
+        self.latency = Gauge(
+            "streamwatch_latency_ms",
+            "Latency of the newest reading",
+            labels,
+            registry=self.registry,
+        )
+        self.last_reading = Gauge(
+            "streamwatch_last_reading_timestamp_seconds",
+            "Unix time of the newest reading",
+            labels,
+            registry=self.registry,
+        )
+        self.readings = Counter(
+            "streamwatch_readings_total",
+            "Readings stored",
+            labels,
+            registry=self.registry,
+        )
+        self.alarms = Counter(
+            "streamwatch_alarm_readings_total",
+            "Readings at or above the alarm threshold",
+            labels,
+            registry=self.registry,
+        )
+
+    def record(self, camera: str, loss: float, latency: float) -> None:
+        """Count one stored reading."""
+        self.loss.labels(camera).set(loss)
+        self.latency.labels(camera).set(latency)
+        self.last_reading.labels(camera).set_to_current_time()
+        self.readings.labels(camera).inc()
+        self.alarms.labels(camera).inc(1 if is_alarm(loss) else 0)
 
 
 class DemoFeed:
@@ -300,6 +357,7 @@ def create_app(
     db_lock = Lock()
 
     app.state.db = db
+    metrics = Metrics()
 
     def store_reading(stream_id: str, loss: float, latency: float) -> None:
         """Insert one reading. It is committed before this returns."""
@@ -311,6 +369,7 @@ def create_app(
                 (stream_id, loss, latency, datetime.now(UTC).isoformat()),
             )
             db.commit()
+        metrics.record(stream_id, loss, latency)
 
     def prune_readings(stream_id: str, keep: int) -> None:
         """Delete all but the newest ``keep`` readings of one stream."""
@@ -495,6 +554,23 @@ def create_app(
             ).fetchone()
 
         return Stats(readings=readings, streams=streams)
+
+    @app.get("/metrics", include_in_schema=False)
+    def get_metrics(
+        x_api_key: str | None = Header(default=None),
+        authorization: str | None = Header(default=None),
+    ) -> Response:
+        """Return the numbers Prometheus collects, in its text format.
+
+        Grafana Cloud can only send the key as a bearer token, so both work.
+        """
+        scheme, _, token = (authorization or "").partition(" ")
+        if x_api_key is None and scheme.lower() == "bearer":
+            x_api_key = token
+        check_auth(x_api_key)
+        return Response(
+            generate_latest(metrics.registry), media_type=CONTENT_TYPE_LATEST
+        )
 
     return app
 
