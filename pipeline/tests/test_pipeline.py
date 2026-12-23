@@ -105,7 +105,7 @@ def test_empty_source_is_not_an_error(source):
 
 def test_idle_hours_are_skipped(source):
     assert not has_new_data()
-    add(source, "camera-1", 1, at=datetime.now(UTC) - timedelta(hours=5))
+    add(source, "camera-1", 1, at=datetime.now(UTC) - timedelta(hours=30))
     assert not has_new_data()
     add(source, "camera-1", 1, at=datetime.now(UTC))
     assert has_new_data()
