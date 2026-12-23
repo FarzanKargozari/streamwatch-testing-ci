@@ -28,6 +28,7 @@ import random
 import sqlite3
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from threading import Event, Lock, Thread
 from typing import Any
@@ -47,8 +48,9 @@ ALARM_THRESHOLD_PERCENT = 2
 # Default storage: a SQLite file, so readings survive a crash or restart
 DEFAULT_DB = "streamwatch.db"
 
-# Demo mode: readings kept per simulated camera, so memory stays flat
-DEMO_KEEP_READINGS = 300
+# Demo mode: readings kept per simulated camera (one per second, so 2 hours).
+# The hourly pipeline copies them to the warehouse before they are deleted.
+DEMO_KEEP_READINGS = 7200
 
 # The live dashboard page
 DASHBOARD_FILE = Path(__file__).parent / "static" / "dashboard.html"
@@ -223,6 +225,17 @@ def connect(db_url: str) -> tuple[Any, str, str]:
     return conn, "?", "id INTEGER PRIMARY KEY"
 
 
+def add_recorded_at(db: Any) -> None:  # noqa: ANN401
+    """Add the ``recorded_at`` column (UTC) to databases made before 1.7.0.
+
+    Readings stored before the upgrade keep NULL: their time is unknown.
+    """
+    columns = [c[0] for c in db.execute("SELECT * FROM readings LIMIT 0").description]
+    if "recorded_at" not in columns:
+        kind = "TEXT" if isinstance(db, sqlite3.Connection) else "TIMESTAMPTZ"
+        db.execute(f"ALTER TABLE readings ADD COLUMN recorded_at {kind}")
+
+
 def create_app(
     db_url: str | None = None,
     api_key: str | None = None,
@@ -262,7 +275,7 @@ def create_app(
     app = FastAPI(
         title="StreamWatch",
         description="Camera network telemetry with packet-loss alarms.",
-        version="1.6.0",
+        version="1.7.0",
         lifespan=lifespan,
     )
     app.state.demo = demo_cameras > 0
@@ -277,6 +290,10 @@ def create_app(
             latency_ms REAL NOT NULL
         )
     """)
+    add_recorded_at(db)
+    db.execute(
+        "CREATE INDEX IF NOT EXISTS readings_stream_id_id ON readings (stream_id, id)"
+    )
     db.commit()
 
     # Protect the shared database connection
@@ -289,9 +306,9 @@ def create_app(
         with db_lock:
             db.execute(
                 "INSERT INTO readings "
-                "(stream_id, packet_loss, latency_ms) "
-                f"VALUES ({ph}, {ph}, {ph})",
-                (stream_id, loss, latency),
+                "(stream_id, packet_loss, latency_ms, recorded_at) "
+                f"VALUES ({ph}, {ph}, {ph}, {ph})",
+                (stream_id, loss, latency, datetime.now(UTC).isoformat()),
             )
             db.commit()
 
@@ -299,9 +316,9 @@ def create_app(
         """Delete all but the newest ``keep`` readings of one stream."""
         with db_lock:
             db.execute(
-                f"DELETE FROM readings WHERE stream_id = {ph} AND id NOT IN ("
+                f"DELETE FROM readings WHERE stream_id = {ph} AND id <= ("
                 f"SELECT id FROM readings WHERE stream_id = {ph} "
-                f"ORDER BY id DESC LIMIT {ph})",
+                f"ORDER BY id DESC LIMIT 1 OFFSET {ph})",
                 (stream_id, stream_id, keep),
             )
             db.commit()

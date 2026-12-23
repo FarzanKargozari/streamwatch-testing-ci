@@ -10,6 +10,14 @@ updates:
       python-packages:
         patterns: ["*"]
 
+  - package-ecosystem: pip
+    directory: /pipeline
+    schedule:
+      interval: weekly
+    groups:
+      pipeline-packages:
+        patterns: ["*"]
+
   - package-ecosystem: github-actions
     directory: /
     schedule:

@@ -1,0 +1,9 @@
+# Hourly pipeline: PostgreSQL to Snowflake, orchestrated by Dagster
+dagster==1.13.35
+dagster-webserver==1.13.35
+psycopg[binary]==3.3.10
+snowflake-connector-python==5.4.0
+
+# Local runs and tests use DuckDB instead of Snowflake
+duckdb==2.0.1
+pytest==9.2.0

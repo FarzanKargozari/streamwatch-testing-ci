@@ -24,6 +24,10 @@ locust_*.html
 *.sqlite
 *.sqlite3
 
+# Local pipeline runs
+*.duckdb
+.dagster_home/
+
 # Logs
 *.log
 

@@ -22,7 +22,7 @@ Every number below is enforced by CI on every push, so the green CI badge means 
 
 | What | How | Gate in CI |
 |---|---|---|
-| **148 automated tests** | Unit, API, validation, auth, concurrency, storage, simulator, demo mode | All must pass on Python 3.12 and 3.14 |
+| **149 automated tests** | Unit, API, validation, auth, concurrency, storage, simulator, demo mode | All must pass on Python 3.12 and 3.14 |
 | **Coverage** | Branch coverage of the app and the simulator | Build fails below **95%** |
 | **Property-based tests** | Hypothesis: ~800 generated inputs per run | No failing example |
 | **Contract tests** | Schemathesis checks every endpoint against the OpenAPI spec | No undocumented status code, no schema mismatch, no 5xx |
@@ -40,7 +40,7 @@ Every number below is enforced by CI on every push, so the green CI badge means 
 - **Reports health:** clients can ask for the latest reading and alarm state of any camera.
 - **Shows it live:** a dashboard at `/dashboard` turns a camera red the moment its packet loss reaches 2%, with a trend line and an alarm log.
 - **Keeps data through crashes:** readings can be stored in a SQLite file or PostgreSQL. A crash test kills the API under load and proves no accepted reading is lost.
-- **Ships safely:** linting, 148 tests, browser tests, a load test with pass/fail limits, security scans and the crash test all run in CI on every push.
+- **Ships safely:** linting, 149 tests, browser tests, a load test with pass/fail limits, security scans and the crash test all run in CI on every push.
 
 ## Architecture
 
@@ -133,7 +133,7 @@ Readings are saved on the `streamwatch-data` volume, so they survive `docker kil
 | `postgresql://user:pass@host:5432/db` | PostgreSQL | kept |
 | `:memory:` | SQLite in memory (used by the tests) | lost |
 
-Set **`STREAMWATCH_DEMO_CAMERAS=6`** to turn on demo mode: the service writes simulated readings for 6 cameras every second and keeps only the newest 300 per camera. It is off by default and is used only for the hosted demo.
+Set **`STREAMWATCH_DEMO_CAMERAS=6`** to turn on demo mode: the service writes simulated readings for 6 cameras every second and keeps only the newest 7,200 (2 hours) per camera. It is off by default and is used only for the hosted demo.
 
 ```bash
 docker compose --profile sqlite up -d --build     # SQLite file on a volume, http://localhost:8000
@@ -305,6 +305,34 @@ An equivalent pipeline for teams that use Jenkins. It is not connected to a Jenk
 
 Render is connected to the `main` branch. On each push it builds the [`Dockerfile`](Dockerfile) and deploys the new container.
 
+### Hourly pipeline (Dagster and Snowflake)
+
+```mermaid
+flowchart LR
+    A[(PostgreSQL<br/>last 2 hours)] -->|new readings only| B[raw_readings]
+    B --> C{checks:<br/>unique, in range}
+    C -->|pass| D[camera_health_hourly]
+    subgraph Snowflake
+    B
+    D
+    end
+```
+
+[`pipeline/`](pipeline/) has two Dagster assets. `raw_readings` copies readings newer than the last loaded id, so a repeated run never loads data twice. `camera_health_hourly` has packet loss, latency and alarm share per camera and hour. If a data check fails, the summary is not updated. [`pipeline.yml`](.github/workflows/pipeline.yml) tests it against a real PostgreSQL and runs it every hour.
+
+Run it locally without Snowflake (it uses a DuckDB file instead):
+
+```bash
+cd pipeline
+pip install -r requirements.txt
+export SOURCE_DATABASE_URL=postgresql://streamwatch:streamwatch@localhost:5432/streamwatch
+dagster dev            # http://localhost:3000
+```
+
+To save credits, a run is skipped when there are no new readings, the X-Small warehouse is stopped right after each run, and a resource monitor caps it at 10 credits a month.
+
+To connect Snowflake, run [`snowflake_setup.sql`](pipeline/snowflake_setup.sql), add the repository secrets `SNOWFLAKE_ACCOUNT` and `SNOWFLAKE_PRIVATE_KEY`, and set the repository variable `PIPELINE_ENABLED` to `true`. The database address is the same secret as for the backup, `BACKUP_DATABASE_URL`.
+
 ### Database backup
 
 Render deletes a free PostgreSQL database about 30 days after it is created (plus a 14-day grace period). [`backup.yml`](.github/workflows/backup.yml) runs every day: it dumps the hosted database, **restores the dump into a throwaway database to prove it works**, and keeps it as a workflow artifact for 90 days. It needs the repository secret `BACKUP_DATABASE_URL` (Render's External Database URL).
@@ -337,6 +365,7 @@ This repository is public, so anyone signed in to GitHub can download the artifa
 │   └── e2e/                    # Playwright browser tests for the dashboard
 ├── locustfile.py               # Load test with pass/fail limits
 ├── run_tests.sh                # pytest + JUnit XML + coverage (used by CI)
+├── pipeline/                   # Dagster pipeline: PostgreSQL to Snowflake, hourly
 ├── scripts/
 │   ├── backup_db.sh            # Dump PostgreSQL and test the restore
 │   ├── crash_test.sh           # Kill the API under load, check no data is lost

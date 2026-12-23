@@ -5,6 +5,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-22
+
+### Added
+- Hourly Dagster pipeline (`pipeline/`): copies readings to Snowflake and builds packet loss, latency and alarm share per camera and hour.
+- Every reading stores the time it arrived (`recorded_at`, UTC). Older databases are upgraded at startup.
+
+### Changed
+- Demo mode keeps 2 hours of readings per camera instead of 5 minutes, so the hourly pipeline has time to copy them. An index keeps the dashboard queries fast.
+
 ## [1.6.0] - 2026-12-22
 
 ### Added
