@@ -116,7 +116,10 @@ def main() -> None:
     """Draw the page."""
     st.set_page_config(page_title="StreamWatch camera health", layout="wide")
     st.title("StreamWatch camera health")
-    st.caption("Hourly summary from Snowflake. The camera data is simulated.")
+    st.caption(
+        "Hourly summary from Snowflake. Cameras named camera-1, camera-2, ... are "
+        "simulated, the others are real Ontario 511 traffic cameras."
+    )
 
     data = load()
     if data.empty:

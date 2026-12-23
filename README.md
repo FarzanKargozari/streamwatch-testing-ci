@@ -12,7 +12,7 @@
 **API docs:** https://streamwatch-testing-ci.onrender.com/docs
 (free hosting, so the first request can take up to a minute while the service wakes up)
 
-The hosted demo runs in **demo mode**: the service feeds itself simulated readings for 6 cameras, so the dashboard always has data. No real cameras are connected, and the dashboard says so.
+The hosted dashboard watches **24 real traffic cameras** in Ontario, see [Real cameras](#real-cameras). The recording above was made earlier with simulated cameras.
 
 ---
 
@@ -22,7 +22,7 @@ Every number below is enforced by CI on every push, so the green CI badge means 
 
 | What | How | Gate in CI |
 |---|---|---|
-| **149 automated tests** | Unit, API, validation, auth, concurrency, storage, simulator, demo mode | All must pass on Python 3.12 and 3.14 |
+| **173 automated tests** | Unit, API, validation, auth, concurrency, storage, simulator, demo mode, real cameras | All must pass on Python 3.12 and 3.14 |
 | **Coverage** | Branch coverage of the app and the simulator | Build fails below **95%** |
 | **Property-based tests** | Hypothesis: ~800 generated inputs per run | No failing example |
 | **Contract tests** | Schemathesis checks every endpoint against the OpenAPI spec | No undocumented status code, no schema mismatch, no 5xx |
@@ -40,7 +40,7 @@ Every number below is enforced by CI on every push, so the green CI badge means 
 - **Reports health:** clients can ask for the latest reading and alarm state of any camera.
 - **Shows it live:** a dashboard at `/dashboard` turns a camera red the moment its packet loss reaches 2%, with a trend line and an alarm log.
 - **Keeps data through crashes:** readings can be stored in a SQLite file or PostgreSQL. A crash test kills the API under load and proves no accepted reading is lost.
-- **Ships safely:** linting, 149 tests, browser tests, a load test with pass/fail limits, security scans and the crash test all run in CI on every push.
+- **Ships safely:** linting, 173 tests, browser tests, a load test with pass/fail limits, security scans and the crash test all run in CI on every push.
 
 ## Architecture
 
@@ -133,12 +133,22 @@ Readings are saved on the `streamwatch-data` volume, so they survive `docker kil
 | `postgresql://user:pass@host:5432/db` | PostgreSQL | kept |
 | `:memory:` | SQLite in memory (used by the tests) | lost |
 
-Set **`STREAMWATCH_DEMO_CAMERAS=6`** to turn on demo mode: the service writes simulated readings for 6 cameras every second and keeps only the newest 7,200 (2 hours) per camera. It is off by default and is used only for the hosted demo.
+Set **`STREAMWATCH_DEMO_CAMERAS=6`** to turn on demo mode: the service writes simulated readings for 6 cameras every second and keeps only the newest 7,200 (2 hours) per camera. It is off by default and useful for trying the service without real cameras.
 
 ```bash
 docker compose --profile sqlite up -d --build     # SQLite file on a volume, http://localhost:8000
 docker compose --profile postgres up -d --build   # PostgreSQL, http://localhost:8001
 ```
+
+### Real cameras
+
+With a free [Ontario 511](https://511on.ca/developers/doc) developer key in **`ONTARIO_511_KEY`**, the service checks 24 real highway cameras instead of simulated ones ([`ontario.py`](ontario.py)). Every camera is asked for its picture every 5 minutes, which stays well under the 10 requests per minute the site allows. The service records:
+
+- **Failed checks:** the share of checks in the last half hour without a picture. It is stored in the packet loss field, but it is not network packet loss: that cannot be measured from a web picture.
+- **Response time:** how long the picture took.
+- **Stuck pictures:** a camera can answer quickly and still show an old picture. The `Last-Modified` header does not help: in a manual check, some pictures did not change for 4 minutes while the header said they were seconds old. So the service compares the pictures themselves, and the dashboard marks a camera as stuck after an hour without a change.
+
+Pictures are only compared, never stored. The cameras are chosen by a hash of their id, so they are spread over the province and stay the same after a restart. Data: Ontario 511, [Open Government Licence – Ontario](https://www.ontario.ca/page/open-government-licence-ontario).
 
 ### Monitor it with Grafana
 
@@ -146,7 +156,7 @@ docker compose --profile postgres up -d --build   # PostgreSQL, http://localhost
 docker compose --profile monitoring up -d --build   # then open http://localhost:3001
 ```
 
-This starts StreamWatch with 24 simulated cameras, Prometheus and Grafana. The API publishes its numbers on `/metrics` (it needs the API key, as `x-api-key` or as a bearer token), Prometheus collects them every 5 seconds, and Grafana opens straight on the [camera dashboard](monitoring/grafana/dashboards/cameras.json). There are [alerts](monitoring/alerts.yml) for high packet loss, a camera that stops sending, and the service being down. They are shown on the dashboard; no messages are sent.
+This starts StreamWatch with 24 simulated cameras, Prometheus and Grafana. The API publishes its numbers on `/metrics` (it needs the API key, as `x-api-key` or as a bearer token), Prometheus collects them every 5 seconds, and Grafana opens straight on the [camera dashboard](monitoring/grafana/dashboards/cameras.json). There are [alerts](monitoring/alerts.yml) for high packet loss, a camera that stops sending, a stuck picture, and the service being down. They are shown on the dashboard; no messages are sent.
 
 ![Grafana dashboard with 24 simulated cameras](docs/images/grafana.png)
 
@@ -212,6 +222,7 @@ pytest -m e2e          # 4 Playwright browser tests (start their own server)
 | [`tests/test_concurrency.py`](tests/test_concurrency.py) | 100 parallel writes, mixed reads and writes | Regression test for defect D1 |
 | [`tests/test_storage.py`](tests/test_storage.py) | Data survives a restart (SQLite file, PostgreSQL) | Integration with real databases |
 | [`tests/test_simulator.py`](tests/test_simulator.py) | Retry logic and realistic readings of the demo script | Mocks, seeded randomness |
+| [`tests/test_ontario.py`](tests/test_ontario.py) | Real cameras: choice, failed checks, stuck pictures, retries, the key is never logged | Fake Ontario 511 site and clock |
 | [`tests/test_demo.py`](tests/test_demo.py) | Demo mode: off by default, fills and labels the dashboard, prunes old readings, survives errors, matches the simulator script | Real app with a background thread, fakes |
 | [`tests/e2e/`](tests/e2e/test_dashboard_e2e.py) | A camera turns red at 2% and recovers; names cannot inject HTML | End-to-end in a real browser |
 
@@ -359,13 +370,14 @@ To move to a new database, download the latest artifact and run:
 pg_restore --no-owner --no-privileges -d "$NEW_DATABASE_URL" streamwatch.dump
 ```
 
-This repository is public, so anyone signed in to GitHub can download the artifacts. That is fine for simulated data only. GitHub also pauses scheduled workflows after 60 days without repository activity.
+This repository is public, so anyone signed in to GitHub can download the artifacts. That is fine here: the readings only describe public or simulated cameras. GitHub also pauses scheduled workflows after 60 days without repository activity.
 
 ## Project structure
 
 ```text
 .
 ├── streamwatch.py              # FastAPI app: endpoints, validation, alarms, storage
+├── ontario.py                  # Health checks of real Ontario 511 traffic cameras
 ├── static/dashboard.html       # Live alarm dashboard (plain HTML, CSS and JavaScript)
 ├── tests/
 │   ├── conftest.py             # Shared fixtures: fresh app per test, post() helper
@@ -377,6 +389,7 @@ This repository is public, so anyone signed in to GitHub can download the artifa
 │   ├── test_contract.py        # Schemathesis OpenAPI contract tests
 │   ├── test_concurrency.py     # Parallel requests (regression for D1)
 │   ├── test_storage.py         # Restart with SQLite file and PostgreSQL
+│   ├── test_ontario.py         # Real cameras, against a fake Ontario 511 site
 │   ├── test_simulator.py       # Demo script: retries, readings
 │   └── e2e/                    # Playwright browser tests for the dashboard
 ├── locustfile.py               # Load test with pass/fail limits
@@ -424,12 +437,13 @@ This is a portfolio and learning project, not a production monitoring system.
 - Authentication is a single shared API key (set with `STREAMWATCH_API_KEY`), and the dashboard page contains it. It is fine for a demo, not for production.
 - There is no rate limiting and no length limit on stream ids. These and other open risks are listed in the [test plan](TEST_PLAN.md#7-open-risks-known-not-yet-fixed).
 - Render deploys on every push to `main`; it does not wait for CI to pass.
-- The free Render instance sleeps when idle.
+- The free Render instance sleeps when idle, so cameras are only checked while someone uses the dashboard. After a restart, the half-hour window and the picture ages start again.
 
 ## Roadmap
 
 - [x] Persistent storage (SQLite file or PostgreSQL) with a crash test in CI
 - [x] Live alarm dashboard
+- [x] Real traffic cameras from Ontario 511
 - [x] Prometheus metrics, alerts and Grafana dashboard
 - [x] Switch the live demo to Render PostgreSQL
 - [x] Read the API key from an environment variable
