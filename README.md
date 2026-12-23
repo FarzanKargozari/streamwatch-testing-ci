@@ -44,25 +44,27 @@ Every number below is enforced by CI on every push, so the green CI badge means 
 
 ## Architecture
 
+Every 5 minutes the service asks each camera for a picture and stores the result in PostgreSQL. The live dashboard reads from the service. Every hour, Dagster copies the new readings to Snowflake, where Streamlit shows the summary. Prometheus and Grafana run with Docker Compose, not on the hosted demo.
+
 ```mermaid
 flowchart LR
-    subgraph Clients
-        C1[Camera 1]
-        C2[Camera 2]
-        C3[Camera N]
-        L[Locust load test]
+    CAM["24 Ontario 511<br/>highway cameras"] -->|picture check<br/>every 5 minutes| API
+
+    subgraph Render["Render (Docker container)"]
+        API["FastAPI service<br/>validation, API key,<br/>alarm at 2%"]
     end
 
-    subgraph Container["Docker container (python:3.12-slim, non-root)"]
-        API["FastAPI app<br/>(Uvicorn)"]
-        V{{"Pydantic validation<br/>+ API key check"}}
-        DB[("SQLite (memory or file)<br/>or PostgreSQL")]
-        A["Alarm check<br/>loss ≥ 2%"]
+    API <--> DB[("PostgreSQL")]
+    API --> LIVE["Live dashboard"]
+    API -->|/metrics| PROM["Prometheus<br/>and alerts"]
+    PROM --> GRAF["Grafana"]
+    DB -->|every hour| DAG["Dagster pipeline<br/>with data checks"]
+
+    subgraph Snowflake
+        SNOW[("Camera readings<br/>and hourly summary")] --> ST["Streamlit dashboard"]
     end
 
-    C1 & C2 & C3 & L -- "POST /telemetry<br/>GET /health" --> API
-    API --> V --> DB
-    V --> A
+    DAG --> SNOW
 ```
 
 **CI/CD flow:**
