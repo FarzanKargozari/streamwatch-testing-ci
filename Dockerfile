@@ -1,4 +1,4 @@
-FROM python:3.12-slim
+FROM python:3.15-slim
 
 # Do not write .pyc files; print logs straight away
 ENV PYTHONDONTWRITEBYTECODE=1 \
