@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 - The Streamlit dashboard shows only the real cameras, with their response times.
+- The pipeline runs twice a day instead of every hour, to use fewer Snowflake credits.
 
 ### Added
 - Real cameras: with `ONTARIO_511_KEY` set, the service checks 24 Ontario 511 traffic cameras for failed checks, response time and stuck pictures.

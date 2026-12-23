@@ -1,11 +1,11 @@
 name: Data pipeline
 
-# Tests the Dagster pipeline when it changes. Every hour it also copies new
+# Tests the Dagster pipeline when it changes. Twice a day it also copies new
 # readings to Snowflake, once the repository variable PIPELINE_ENABLED is "true".
 
 on:
   schedule:
-    - cron: "7 * * * *"
+    - cron: "7 1,13 * * *"
   workflow_dispatch:
   pull_request:
     paths: ["pipeline/**", ".github/workflows/pipeline.yml"]
