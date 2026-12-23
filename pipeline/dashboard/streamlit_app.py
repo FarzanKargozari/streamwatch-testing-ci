@@ -117,18 +117,15 @@ def hourly_chart(
     return chart.properties(width="container", height=260)
 
 
-def choose_kind(data: pd.DataFrame) -> tuple[pd.DataFrame, bool]:
-    """Return the real or the simulated cameras, and whether they are real.
+def only_real(data: pd.DataFrame) -> tuple[pd.DataFrame, bool]:
+    """Leave out simulated cameras, and tell whether real ones are left.
 
-    Mixing them would hide the real ones: the simulator raises far more alarms
-    and stores 300 times as many readings.
+    A local demo has only simulated cameras. Then they are kept.
     """
     simulated = data["camera_id"].str.fullmatch(SIMULATED)
-    real = not simulated.all()
-    if real and simulated.any():
-        kinds = ["Real cameras", "Simulated cameras"]
-        real = st.radio("Cameras", kinds, horizontal=True) == kinds[0]
-    return data[~simulated if real else simulated], real
+    if simulated.all():
+        return data, False
+    return data[~simulated], True
 
 
 def main() -> None:
@@ -140,7 +137,7 @@ def main() -> None:
         st.info("No data yet. The pipeline fills this table every hour.")
         return
 
-    data, real = choose_kind(data)
+    data, real = only_real(data)
     if real:
         st.caption(
             "Hourly summary from Snowflake. Real traffic cameras, data: Ontario 511, "

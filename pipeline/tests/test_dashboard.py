@@ -53,7 +53,7 @@ def test_totals_and_period_filter(table):
     assert metrics(app)["Readings"] == "1,000"
 
 
-def test_real_cameras_are_not_mixed_with_simulated_ones(table):
+def test_simulated_cameras_are_left_out_when_there_are_real_ones(table):
     hour = datetime(2026, 1, 9, 12)
     with duckdb.connect(str(table)) as conn:
         conn.executemany(
@@ -73,11 +73,6 @@ def test_real_cameras_are_not_mixed_with_simulated_ones(table):
         "Slowest camera": "Highway 3 in Hearthwood Tunnel",
     }
     assert "Open Government Licence" in app.caption[0].value
-
-    app.radio[0].set_value("Simulated cameras").run()
-    assert not app.exception
-    assert metrics(app)["Most alarms"] == "camera-1"
-    assert "simulated" in app.caption[0].value
 
 
 def test_small_integer_columns_do_not_overflow(table):

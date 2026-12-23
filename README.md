@@ -358,7 +358,7 @@ To save credits, a run is skipped when there are no new readings, the X-Small wa
 
 To connect Snowflake, run [`snowflake_setup.sql`](pipeline/snowflake_setup.sql), add the repository secrets `SNOWFLAKE_ACCOUNT` and `SNOWFLAKE_PRIVATE_KEY`, and set the repository variable `PIPELINE_ENABLED` to `true`. The database address is the same secret as for the backup, `BACKUP_DATABASE_URL`.
 
-A small [Streamlit dashboard](pipeline/dashboard/streamlit_app.py) shows the summary table, with real and simulated cameras kept apart. It runs inside Snowflake, which reads the code from this repository ([`snowflake_dashboard.sql`](pipeline/snowflake_dashboard.sql)). It uses the same X-Small warehouse as the pipeline and goes to sleep after 5 minutes without visitors.
+A small [Streamlit dashboard](pipeline/dashboard/streamlit_app.py) shows the summary of the real cameras. Simulated ones are left out. It runs inside Snowflake, which reads the code from this repository ([`snowflake_dashboard.sql`](pipeline/snowflake_dashboard.sql)). It uses the same X-Small warehouse as the pipeline and goes to sleep after 5 minutes without visitors.
 
 ![Camera health dashboard in Snowflake](docs/images/snowflake-dashboard.png)
 
