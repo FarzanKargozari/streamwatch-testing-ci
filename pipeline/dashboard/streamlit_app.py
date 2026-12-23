@@ -134,7 +134,7 @@ def main() -> None:
     st.title("StreamWatch camera health")
     data = load()
     if data.empty:
-        st.info("No data yet. The pipeline fills this table every hour.")
+        st.info("No data yet. The pipeline fills this table twice a day.")
         return
 
     data, real = only_real(data)

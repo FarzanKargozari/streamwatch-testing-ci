@@ -31,9 +31,9 @@ from streamwatch_pipeline.warehouse import (
     warehouse,
 )
 
-# Hours recalculated on each run. Longer than the 2 hours the app keeps, so
-# every hour that can still receive readings is included.
-REBUILD_HOURS = 6
+# Hours recalculated on each run. The pipeline runs every 12 hours, so two days
+# still cover everything after a few missed runs.
+REBUILD_HOURS = 48
 
 RETRY = RetryPolicy(max_retries=2, delay=20, backoff=Backoff.EXPONENTIAL)
 
@@ -96,5 +96,5 @@ defs = Definitions(
     assets=[raw_readings, camera_health_hourly],
     asset_checks=[readings_are_unique, readings_are_in_range],
     jobs=[hourly_job],
-    schedules=[ScheduleDefinition(job=hourly_job, cron_schedule="7 * * * *")],
+    schedules=[ScheduleDefinition(job=hourly_job, cron_schedule="7 1,13 * * *")],
 )

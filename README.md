@@ -1,6 +1,6 @@
 # StreamWatch
 
-**Watches the health of real Ontario highway cameras: a tested FastAPI service, an hourly pipeline to Snowflake, and live dashboards.**
+**Watches the health of real Ontario highway cameras: a tested FastAPI service, a data pipeline to Snowflake, and live dashboards.**
 
 [![CI](https://github.com/FarzanKargozari/streamwatch-testing-ci/actions/workflows/tests.yml/badge.svg)](https://github.com/FarzanKargozari/streamwatch-testing-ci/actions/workflows/tests.yml)
 ![Python](https://img.shields.io/badge/python-3.12%20%7C%203.14-blue)
@@ -44,7 +44,7 @@ Every number below is enforced by CI on every push, so the green CI badge means 
 
 ## Architecture
 
-Every 5 minutes the service asks each camera for a picture and stores the result in PostgreSQL. The live dashboard reads from the service. Every hour, Dagster copies the new readings to Snowflake, where Streamlit shows the summary. Prometheus and Grafana run with Docker Compose, not on the hosted demo.
+Every 5 minutes the service asks each camera for a picture and stores the result in PostgreSQL. The live dashboard reads from the service. Twice a day, Dagster copies the new readings to Snowflake, where Streamlit shows the summary. Prometheus and Grafana run with Docker Compose, not on the hosted demo.
 
 ```mermaid
 flowchart LR
@@ -58,7 +58,7 @@ flowchart LR
     API --> LIVE["Live dashboard"]
     API -->|/metrics| PROM["Prometheus<br/>and alerts"]
     PROM --> GRAF["Grafana"]
-    DB -->|every hour| DAG["Dagster pipeline<br/>with data checks"]
+    DB -->|twice a day| DAG["Dagster pipeline<br/>with data checks"]
 
     subgraph Snowflake
         SNOW[("Camera readings<br/>and hourly summary")] --> ST["Streamlit dashboard"]
@@ -332,11 +332,11 @@ An equivalent pipeline for teams that use Jenkins. It is not connected to a Jenk
 
 Render is connected to the `main` branch. On each push it builds the [`Dockerfile`](Dockerfile) and deploys the new container.
 
-### Hourly pipeline (Dagster and Snowflake)
+### Data pipeline (Dagster and Snowflake)
 
 ```mermaid
 flowchart LR
-    A[(PostgreSQL<br/>last 2 hours)] -->|new readings only| B[raw_readings]
+    A[(PostgreSQL<br/>readings)] -->|new readings only| B[raw_readings]
     B --> C{checks:<br/>unique, in range}
     C -->|pass| D[camera_health_hourly]
     subgraph Snowflake
@@ -345,7 +345,7 @@ flowchart LR
     end
 ```
 
-[`pipeline/`](pipeline/) has two Dagster assets. `raw_readings` copies readings newer than the last loaded id, so a repeated run never loads data twice. `camera_health_hourly` has packet loss, latency and alarm share per camera and hour. If a data check fails, the summary is not updated. [`pipeline.yml`](.github/workflows/pipeline.yml) tests it against a real PostgreSQL and runs it every hour.
+[`pipeline/`](pipeline/) has two Dagster assets. `raw_readings` copies readings newer than the last loaded id, so a repeated run never loads data twice. `camera_health_hourly` has packet loss, latency and alarm share per camera and hour. If a data check fails, the summary is not updated. [`pipeline.yml`](.github/workflows/pipeline.yml) tests it against a real PostgreSQL and runs it twice a day, which keeps Snowflake credits low.
 
 Run it locally without Snowflake (it uses a DuckDB file instead):
 
@@ -400,7 +400,7 @@ This repository is public, so anyone signed in to GitHub can download the artifa
 │   └── e2e/                    # Playwright browser tests for the dashboard
 ├── locustfile.py               # Load test with pass/fail limits
 ├── run_tests.sh                # pytest + JUnit XML + coverage (used by CI)
-├── pipeline/                   # Dagster pipeline: PostgreSQL to Snowflake, hourly, and Streamlit dashboard
+├── pipeline/                   # Dagster pipeline: PostgreSQL to Snowflake, and Streamlit dashboard
 ├── monitoring/                 # Prometheus, alert rules and Grafana dashboard
 ├── scripts/
 │   ├── backup_db.sh            # Dump PostgreSQL and test the restore

@@ -11,13 +11,13 @@ import psycopg
 
 from streamwatch_pipeline.warehouse import snowflake_connection
 
-# The app keeps 2 hours of readings. If the newest one is older than this,
-# an earlier hourly run has already copied everything.
-NEW_DATA_HOURS = 3
+# The pipeline runs every 12 hours. If the newest reading is older than this,
+# an earlier run has already copied everything, even if one run was missed.
+NEW_DATA_HOURS = 26
 
 
 def has_new_data() -> bool:
-    """Look in PostgreSQL only, so an idle hour costs no Snowflake credits."""
+    """Look in PostgreSQL only, so an idle day costs no Snowflake credits."""
     with psycopg.connect(os.environ["SOURCE_DATABASE_URL"]) as source:
         row = source.execute(
             "SELECT EXISTS (SELECT 1 FROM readings "
