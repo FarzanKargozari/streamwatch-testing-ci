@@ -4,6 +4,6 @@ name: camera-health
 channels:
   - snowflake
 dependencies:
-  - python=3.11
+  - python=3.11.*
   - streamlit=1.52.2
   - snowflake-snowpark-python
