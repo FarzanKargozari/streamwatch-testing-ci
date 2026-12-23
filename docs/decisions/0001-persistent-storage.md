@@ -16,8 +16,9 @@ exactly when someone would want to look at it.
 | PostgreSQL | Separate managed service, survives app redeploys, many writers | One more service to run and pay for |
 
 Both are now supported. The `STREAMWATCH_DB` environment variable picks one:
-a file path for SQLite, or a `postgresql://` URL. Without it the old in-memory
-behaviour stays, so tests and the current demo deploy do not change.
+a file path for SQLite, or a `postgresql://` URL. Without it a SQLite file is
+used, so data is kept by default. (Until version 1.6.0 the default was
+in-memory.) Tests ask for `:memory:` explicitly.
 
 ## How they were tested
 
@@ -55,7 +56,7 @@ so take a backup (`pg_dump`) before then or move to a paid plan.
 
 To switch the live demo over, create a Render PostgreSQL database and set
 `STREAMWATCH_DB` on the web service to its internal URL. Until then the live
-demo keeps using in-memory storage.
+demo uses a SQLite file that Render wipes on every restart or redeploy.
 
 **Use SQLite on a volume** for local runs and single-server setups, where a
 persistent disk is available and one less service is simpler.

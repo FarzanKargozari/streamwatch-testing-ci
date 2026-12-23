@@ -22,7 +22,7 @@ Every number below is enforced by CI on every push, so the green CI badge means 
 
 | What | How | Gate in CI |
 |---|---|---|
-| **147 automated tests** | Unit, API, validation, auth, concurrency, storage, simulator, demo mode | All must pass on Python 3.12 and 3.14 |
+| **148 automated tests** | Unit, API, validation, auth, concurrency, storage, simulator, demo mode | All must pass on Python 3.12 and 3.14 |
 | **Coverage** | Branch coverage of the app and the simulator | Build fails below **95%** |
 | **Property-based tests** | Hypothesis: ~800 generated inputs per run | No failing example |
 | **Contract tests** | Schemathesis checks every endpoint against the OpenAPI spec | No undocumented status code, no schema mismatch, no 5xx |
@@ -40,7 +40,7 @@ Every number below is enforced by CI on every push, so the green CI badge means 
 - **Reports health:** clients can ask for the latest reading and alarm state of any camera.
 - **Shows it live:** a dashboard at `/dashboard` turns a camera red the moment its packet loss reaches 2%, with a trend line and an alarm log.
 - **Keeps data through crashes:** readings can be stored in a SQLite file or PostgreSQL. A crash test kills the API under load and proves no accepted reading is lost.
-- **Ships safely:** linting, 147 tests, browser tests, a load test with pass/fail limits, security scans and the crash test all run in CI on every push.
+- **Ships safely:** linting, 148 tests, browser tests, a load test with pass/fail limits, security scans and the crash test all run in CI on every push.
 
 ## Architecture
 
@@ -80,7 +80,7 @@ flowchart LR
 **Design choices (short):**
 
 - `create_app()` is an **app factory**: each call builds a new app with its own database. Every test gets a clean app, so tests never affect each other.
-- Storage is picked with **`STREAMWATCH_DB`**: in-memory SQLite (default), a SQLite file, or PostgreSQL. One connection is shared between request threads, so a **`threading.Lock`** protects every read and write (see the [case study](#engineering-case-study-sqlite-concurrency-bug)).
+- Storage is picked with **`STREAMWATCH_DB`**: a SQLite file (default), PostgreSQL, or in-memory SQLite for tests. One connection is shared between request threads, so a **`threading.Lock`** protects every read and write (see the [case study](#engineering-case-study-sqlite-concurrency-bug)).
 - A reading is only reported as accepted **after it is committed**, so a crash can never lose data the client was told is saved.
 - **Pydantic** rejects bad input (for example negative latency or packet loss above 100%) with HTTP 422 before it reaches the database.
 
@@ -117,8 +117,10 @@ The page is one HTML file ([`static/dashboard.html`](static/dashboard.html)) wit
 
 ```bash
 docker build -t streamwatch .
-docker run --rm -p 8000:8000 streamwatch
+docker run -d --name streamwatch -p 8000:8000 -v streamwatch-data:/data streamwatch
 ```
+
+Readings are saved on the `streamwatch-data` volume, so they survive `docker kill`, a restart, and even removing the container.
 
 ![Docker build and run](docs/images/docker.png)
 
@@ -126,9 +128,10 @@ docker run --rm -p 8000:8000 streamwatch
 
 | `STREAMWATCH_DB` | Storage | Data after restart |
 |---|---|---|
-| not set (default) | SQLite in memory | lost |
+| not set (default) | SQLite file `streamwatch.db` (in Docker: `/data/streamwatch.db`) | kept |
 | `/data/streamwatch.db` | SQLite file (mount a volume on `/data`) | kept |
 | `postgresql://user:pass@host:5432/db` | PostgreSQL | kept |
+| `:memory:` | SQLite in memory (used by the tests) | lost |
 
 Set **`STREAMWATCH_DEMO_CAMERAS=6`** to turn on demo mode: the service writes simulated readings for 6 cameras every second and keeps only the newest 300 per camera. It is off by default and is used only for the hosted demo.
 
@@ -302,6 +305,18 @@ An equivalent pipeline for teams that use Jenkins. It is not connected to a Jenk
 
 Render is connected to the `main` branch. On each push it builds the [`Dockerfile`](Dockerfile) and deploys the new container.
 
+### Database backup
+
+Render deletes a free PostgreSQL database about 30 days after it is created (plus a 14-day grace period). [`backup.yml`](.github/workflows/backup.yml) runs every day: it dumps the hosted database, **restores the dump into a throwaway database to prove it works**, and keeps it as a workflow artifact for 90 days. It needs the repository secret `BACKUP_DATABASE_URL` (Render's External Database URL).
+
+To move to a new database, download the latest artifact and run:
+
+```bash
+pg_restore --no-owner --no-privileges -d "$NEW_DATABASE_URL" streamwatch.dump
+```
+
+This repository is public, so anyone signed in to GitHub can download the artifacts. That is fine for simulated data only. GitHub also pauses scheduled workflows after 60 days without repository activity.
+
 ## Project structure
 
 ```text
@@ -323,6 +338,7 @@ Render is connected to the `main` branch. On each push it builds the [`Dockerfil
 ├── locustfile.py               # Load test with pass/fail limits
 ├── run_tests.sh                # pytest + JUnit XML + coverage (used by CI)
 ├── scripts/
+│   ├── backup_db.sh            # Dump PostgreSQL and test the restore
 │   ├── crash_test.sh           # Kill the API under load, check no data is lost
 │   ├── simulate_cameras.py     # Realistic telemetry for the dashboard demo
 │   └── verify_cameras.py       # Post-load-test data check
@@ -356,7 +372,7 @@ sqlite3.DatabaseError: cannot start a transaction within a transaction
 
 This is a portfolio and learning project, not a production monitoring system.
 
-- The live demo still uses in-memory storage, so its data is lost on restart. Persistent storage is ready (see [the decision record](docs/decisions/0001-persistent-storage.md)) but not switched on for the free deployment.
+- The live demo runs on Render's free plan, which has no persistent disk, so its SQLite file is lost when Render restarts or redeploys the service. PostgreSQL support is ready (see [the decision record](docs/decisions/0001-persistent-storage.md)) but not switched on there yet.
 - Authentication is a single shared API key (set with `STREAMWATCH_API_KEY`), and the dashboard page contains it. It is fine for a demo, not for production.
 - There is no rate limiting and no length limit on stream ids. These and other open risks are listed in the [test plan](TEST_PLAN.md#7-open-risks-known-not-yet-fixed).
 - Render deploys on every push to `main`; it does not wait for CI to pass.
