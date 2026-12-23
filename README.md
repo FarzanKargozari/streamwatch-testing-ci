@@ -329,6 +329,8 @@ export SOURCE_DATABASE_URL=postgresql://streamwatch:streamwatch@localhost:5432/s
 dagster dev            # http://localhost:3000
 ```
 
+To save credits, a run is skipped when there are no new readings, the X-Small warehouse is stopped right after each run, and a resource monitor caps it at 10 credits a month.
+
 To connect Snowflake, run [`snowflake_setup.sql`](pipeline/snowflake_setup.sql), add the repository secrets `SNOWFLAKE_ACCOUNT` and `SNOWFLAKE_PRIVATE_KEY`, and set the repository variable `PIPELINE_ENABLED` to `true`. The database address is the same secret as for the backup, `BACKUP_DATABASE_URL`.
 
 ### Database backup

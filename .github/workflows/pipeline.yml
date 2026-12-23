@@ -65,9 +65,23 @@ jobs:
           cache: pip
           cache-dependency-path: pipeline/requirements.txt
       - run: python -m pip install -r requirements.txt
+      - name: Look for new readings (uses no Snowflake credits)
+        id: source
+        run: python -m streamwatch_pipeline.cost check | tee -a "$GITHUB_OUTPUT"
+        env:
+          SOURCE_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+
       - name: Run the Dagster job
+        if: steps.source.outputs.new_data == 'true'
         run: dagster job execute -m streamwatch_pipeline.definitions -j hourly_camera_health
         env:
           SOURCE_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+          SNOWFLAKE_ACCOUNT: ${{ secrets.SNOWFLAKE_ACCOUNT }}
+          SNOWFLAKE_PRIVATE_KEY: ${{ secrets.SNOWFLAKE_PRIVATE_KEY }}
+
+      - name: Stop the warehouse
+        if: always() && steps.source.outputs.new_data == 'true'
+        run: python -m streamwatch_pipeline.cost suspend
+        env:
           SNOWFLAKE_ACCOUNT: ${{ secrets.SNOWFLAKE_ACCOUNT }}
           SNOWFLAKE_PRIVATE_KEY: ${{ secrets.SNOWFLAKE_PRIVATE_KEY }}

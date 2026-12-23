@@ -11,6 +11,7 @@ import duckdb
 import psycopg
 import pytest
 
+from streamwatch_pipeline.cost import has_new_data
 from streamwatch_pipeline.definitions import defs
 
 if not os.environ.get("SOURCE_DATABASE_URL"):
@@ -100,6 +101,14 @@ def test_readings_without_a_time_are_skipped(source):
 
 def test_empty_source_is_not_an_error(source):
     assert run().success
+
+
+def test_idle_hours_are_skipped(source):
+    assert not has_new_data()
+    add(source, "camera-1", 1, at=datetime.now(UTC) - timedelta(hours=5))
+    assert not has_new_data()
+    add(source, "camera-1", 1, at=datetime.now(UTC))
+    assert has_new_data()
 
 
 def test_bad_data_stops_the_summary(source):
