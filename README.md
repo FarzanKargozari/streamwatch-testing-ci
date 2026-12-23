@@ -333,6 +333,12 @@ To save credits, a run is skipped when there are no new readings, the X-Small wa
 
 To connect Snowflake, run [`snowflake_setup.sql`](pipeline/snowflake_setup.sql), add the repository secrets `SNOWFLAKE_ACCOUNT` and `SNOWFLAKE_PRIVATE_KEY`, and set the repository variable `PIPELINE_ENABLED` to `true`. The database address is the same secret as for the backup, `BACKUP_DATABASE_URL`.
 
+A small [Streamlit dashboard](pipeline/dashboard/streamlit_app.py) shows the summary table. It runs inside Snowflake, which reads the code from this repository ([`snowflake_dashboard.sql`](pipeline/snowflake_dashboard.sql)). It uses the same X-Small warehouse as the pipeline and goes to sleep after 5 minutes without visitors.
+
+![Camera health dashboard in Snowflake](docs/images/snowflake-dashboard.png)
+
+To open it locally on the DuckDB file, run `streamlit run dashboard/streamlit_app.py` in `pipeline/`.
+
 ### Database backup
 
 Render deletes a free PostgreSQL database about 30 days after it is created (plus a 14-day grace period). [`backup.yml`](.github/workflows/backup.yml) runs every day: it dumps the hosted database, **restores the dump into a throwaway database to prove it works**, and keeps it as a workflow artifact for 90 days. It needs the repository secret `BACKUP_DATABASE_URL` (Render's External Database URL).
@@ -365,7 +371,7 @@ This repository is public, so anyone signed in to GitHub can download the artifa
 │   └── e2e/                    # Playwright browser tests for the dashboard
 ├── locustfile.py               # Load test with pass/fail limits
 ├── run_tests.sh                # pytest + JUnit XML + coverage (used by CI)
-├── pipeline/                   # Dagster pipeline: PostgreSQL to Snowflake, hourly
+├── pipeline/                   # Dagster pipeline: PostgreSQL to Snowflake, hourly, and Streamlit dashboard
 ├── scripts/
 │   ├── backup_db.sh            # Dump PostgreSQL and test the restore
 │   ├── crash_test.sh           # Kill the API under load, check no data is lost
@@ -401,7 +407,7 @@ sqlite3.DatabaseError: cannot start a transaction within a transaction
 
 This is a portfolio and learning project, not a production monitoring system.
 
-- The live demo runs on Render's free plan, which has no persistent disk, so its SQLite file is lost when Render restarts or redeploys the service. PostgreSQL support is ready (see [the decision record](docs/decisions/0001-persistent-storage.md)) but not switched on there yet.
+- The live demo stores its readings in a free Render PostgreSQL database, so they survive a restart. Free databases expire after 30 days, so it has to be replaced and restored from the [daily backup](#database-backup) each month.
 - Authentication is a single shared API key (set with `STREAMWATCH_API_KEY`), and the dashboard page contains it. It is fine for a demo, not for production.
 - There is no rate limiting and no length limit on stream ids. These and other open risks are listed in the [test plan](TEST_PLAN.md#7-open-risks-known-not-yet-fixed).
 - Render deploys on every push to `main`; it does not wait for CI to pass.
@@ -411,7 +417,7 @@ This is a portfolio and learning project, not a production monitoring system.
 
 - [x] Persistent storage (SQLite file or PostgreSQL) with a crash test in CI
 - [x] Live alarm dashboard
-- [ ] Switch the live demo to Render PostgreSQL
+- [x] Switch the live demo to Render PostgreSQL
 - [x] Read the API key from an environment variable
 - [x] Pydantic response models, with every error reply in the OpenAPI spec
 - [x] Locust run in CI with a latency and error budget

@@ -1,0 +1,5 @@
+# Stop an idle app after 5 minutes, so an open browser tab does not keep the
+# Snowflake warehouse running
+[snowflake]
+[snowflake.sleep]
+streamlitSleepTimeoutMinutes = 5

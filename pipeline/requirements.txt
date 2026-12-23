@@ -4,6 +4,8 @@ dagster-webserver==1.13.35
 psycopg[binary]==3.3.10
 snowflake-connector-python==5.4.0
 
-# Local runs and tests use DuckDB instead of Snowflake
+# Local runs and tests use DuckDB instead of Snowflake. Streamlit runs inside
+# Snowflake, so it is only needed here for local use and tests.
 duckdb==2.0.1
+streamlit==1.52.2
 pytest==9.2.0

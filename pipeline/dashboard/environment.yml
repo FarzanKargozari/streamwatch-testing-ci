@@ -1,0 +1,9 @@
+# Packages for the dashboard in Snowflake. Without this file Snowflake picks its
+# own, much older Streamlit. Keep the version the same as in ../requirements.txt.
+name: camera-health
+channels:
+  - snowflake
+dependencies:
+  - python=3.11.*
+  - streamlit=1.52.2
+  - snowflake-snowpark-python
