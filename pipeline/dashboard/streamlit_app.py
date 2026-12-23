@@ -38,6 +38,9 @@ def load() -> pd.DataFrame:
             data = conn.execute(QUERY).df()
     data.columns = [name.lower() for name in data.columns]
     data["hour_utc"] = pd.to_datetime(data["hour_utc"])
+    # Snowflake returns small counts as int8, which overflows in sums below
+    counts = ["readings", "alarm_readings"]
+    data[counts] = data[counts].astype("int64")
     return data
 
 

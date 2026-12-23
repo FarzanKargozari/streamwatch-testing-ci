@@ -26,4 +26,7 @@ CREATE OR REPLACE STREAMLIT CAMERA_HEALTH
   FROM @STREAMWATCH_REPO/branches/main/pipeline/dashboard/
   MAIN_FILE = 'streamlit_app.py'
   QUERY_WAREHOUSE = STREAMWATCH_WH
+  -- Not the container runtime: that starts a compute pool, which costs more and
+  -- is not covered by the resource monitor
+  RUNTIME_NAME = 'SYSTEM$WAREHOUSE_RUNTIME'
   TITLE = 'StreamWatch camera health';

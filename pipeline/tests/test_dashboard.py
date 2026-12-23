@@ -53,6 +53,26 @@ def test_totals_and_period_filter(table):
     assert metrics(app)["Readings"] == "1,000"
 
 
+def test_small_integer_columns_do_not_overflow(table):
+    """Snowflake returns small counts as int8, where 100 * 23 wraps around."""
+    with duckdb.connect(str(table)) as conn:
+        for column in ("readings", "alarm_readings"):
+            conn.execute(
+                f"ALTER TABLE camera_health_hourly ALTER {column} TYPE TINYINT"
+            )
+        conn.executemany(
+            "INSERT INTO camera_health_hourly VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            [
+                (datetime(2026, 1, 9, 12), "camera-8", 59, 1, 3, 20, 14, 23.7),
+                (datetime(2026, 1, 9, 12), "camera-19", 59, 2, 9, 50, 23, 39.0),
+            ],
+        )
+    app = AppTest.from_file(APP, default_timeout=30).run()
+    assert not app.exception
+    assert metrics(app)["Most alarms"] == "camera-19"
+    assert app.dataframe[0].value["alarm_percent"].tolist() == [38.98, 23.73]
+
+
 def test_empty_table_shows_a_message(table):
     app = AppTest.from_file(APP, default_timeout=30).run()
     assert not app.exception
