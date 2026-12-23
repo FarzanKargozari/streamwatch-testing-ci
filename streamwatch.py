@@ -556,8 +556,17 @@ def create_app(
         return Stats(readings=readings, streams=streams)
 
     @app.get("/metrics", include_in_schema=False)
-    def get_metrics(x_api_key: str | None = Header(default=None)) -> Response:
-        """Return the numbers Prometheus collects, in its text format."""
+    def get_metrics(
+        x_api_key: str | None = Header(default=None),
+        authorization: str | None = Header(default=None),
+    ) -> Response:
+        """Return the numbers Prometheus collects, in its text format.
+
+        Grafana Cloud can only send the key as a bearer token, so both work.
+        """
+        scheme, _, token = (authorization or "").partition(" ")
+        if x_api_key is None and scheme.lower() == "bearer":
+            x_api_key = token
         check_auth(x_api_key)
         return Response(
             generate_latest(metrics.registry), media_type=CONTENT_TYPE_LATEST

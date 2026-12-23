@@ -13,6 +13,15 @@ def test_metrics_need_the_api_key(client):
     assert client.get("/metrics").status_code == 401
 
 
+def test_metrics_accept_the_key_as_bearer_token(client):
+    """Grafana Cloud cannot send the x-api-key header."""
+    key = AUTH["x-api-key"]
+    good = client.get("/metrics", headers={"Authorization": f"Bearer {key}"})
+    wrong = client.get("/metrics", headers={"Authorization": "Bearer wrong"})
+    basic = client.get("/metrics", headers={"Authorization": f"Basic {key}"})
+    assert (good.status_code, wrong.status_code, basic.status_code) == (200, 401, 401)
+
+
 def test_metrics_show_newest_reading_and_counts(client, post):
     post("camera-1", loss=5, latency=80)
     post("camera-1", loss=2, latency=60)

@@ -146,7 +146,7 @@ docker compose --profile postgres up -d --build   # PostgreSQL, http://localhost
 docker compose --profile monitoring up -d --build   # then open http://localhost:3001
 ```
 
-This starts StreamWatch with 24 simulated cameras, Prometheus and Grafana. The API publishes its numbers on `/metrics` (it needs the API key), Prometheus collects them every 5 seconds, and Grafana opens straight on the [camera dashboard](monitoring/grafana/dashboards/cameras.json). There are [alerts](monitoring/alerts.yml) for high packet loss, a camera that stops sending, and the service being down. They are shown on the dashboard; no messages are sent.
+This starts StreamWatch with 24 simulated cameras, Prometheus and Grafana. The API publishes its numbers on `/metrics` (it needs the API key, as `x-api-key` or as a bearer token), Prometheus collects them every 5 seconds, and Grafana opens straight on the [camera dashboard](monitoring/grafana/dashboards/cameras.json). There are [alerts](monitoring/alerts.yml) for high packet loss, a camera that stops sending, and the service being down. They are shown on the dashboard; no messages are sent.
 
 ![Grafana dashboard with 24 simulated cameras](docs/images/grafana.png)
 
