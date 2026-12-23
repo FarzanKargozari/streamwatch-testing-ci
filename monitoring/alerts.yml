@@ -1,0 +1,26 @@
+groups:
+  - name: cameras
+    rules:
+      # One bad reading is normal. Half a minute of high loss is not.
+      - alert: CameraPacketLossHigh
+        expr: avg_over_time(streamwatch_packet_loss_percent[1m]) >= 2
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.camera }} has {{ $value | humanize }}% packet loss"
+
+      - alert: CameraSilent
+        expr: time() - streamwatch_last_reading_timestamp_seconds > 30
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.camera }} has sent nothing for {{ $value | humanizeDuration }}"
+
+      - alert: StreamWatchDown
+        expr: up{job="streamwatch"} == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: StreamWatch does not answer

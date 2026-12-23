@@ -140,6 +140,14 @@ docker compose --profile sqlite up -d --build     # SQLite file on a volume, htt
 docker compose --profile postgres up -d --build   # PostgreSQL, http://localhost:8001
 ```
 
+### Monitor it with Grafana
+
+```bash
+docker compose --profile monitoring up -d --build   # then open http://localhost:3001
+```
+
+This starts StreamWatch with 24 simulated cameras, Prometheus and Grafana. The API publishes its numbers on `/metrics` (it needs the API key), Prometheus collects them every 5 seconds, and Grafana opens straight on the [camera dashboard](monitoring/grafana/dashboards/cameras.json). There are [alerts](monitoring/alerts.yml) for high packet loss, a camera that stops sending, and the service being down. They are shown on the dashboard; no messages are sent.
+
 ## API
 
 All data endpoints need the header `x-api-key`. The key comes from the `STREAMWATCH_API_KEY` environment variable; the default is the demo key `training-key`. This is demo authentication only. Every error reply (400, 401, 404, 422) is listed in the OpenAPI spec at `/docs`.
@@ -372,9 +380,12 @@ This repository is public, so anyone signed in to GitHub can download the artifa
 ├── locustfile.py               # Load test with pass/fail limits
 ├── run_tests.sh                # pytest + JUnit XML + coverage (used by CI)
 ├── pipeline/                   # Dagster pipeline: PostgreSQL to Snowflake, hourly, and Streamlit dashboard
+├── monitoring/                 # Prometheus, alert rules and Grafana dashboard
 ├── scripts/
 │   ├── backup_db.sh            # Dump PostgreSQL and test the restore
+│   ├── check_monitoring.sh     # Start Prometheus and Grafana, check they get data
 │   ├── crash_test.sh           # Kill the API under load, check no data is lost
+│   ├── grafana_screenshot.py   # Picture of the Grafana dashboard
 │   ├── simulate_cameras.py     # Realistic telemetry for the dashboard demo
 │   └── verify_cameras.py       # Post-load-test data check
 ├── TEST_PLAN.md                # Strategy, risks, traceability, defect log
@@ -417,6 +428,7 @@ This is a portfolio and learning project, not a production monitoring system.
 
 - [x] Persistent storage (SQLite file or PostgreSQL) with a crash test in CI
 - [x] Live alarm dashboard
+- [x] Prometheus metrics, alerts and Grafana dashboard
 - [x] Switch the live demo to Render PostgreSQL
 - [x] Read the API key from an environment variable
 - [x] Pydantic response models, with every error reply in the OpenAPI spec

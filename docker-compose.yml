@@ -2,6 +2,8 @@
 #
 #   docker compose --profile sqlite up -d --build     # SQLite file on a volume, port 8000
 #   docker compose --profile postgres up -d --build   # PostgreSQL, port 8001
+#   docker compose --profile monitoring up -d --build # 24 simulated cameras + Grafana,
+#                                                     # http://localhost:3001
 #
 # The passwords here are for local demos only.
 
@@ -41,6 +43,39 @@ services:
         condition: service_healthy
     ports:
       - "8001:8000"
+
+  # Monitoring: Prometheus collects /metrics every 5 seconds, Grafana shows it
+  api-monitored:
+    build: .
+    profiles: ["monitoring"]
+    environment:
+      STREAMWATCH_DB: ":memory:"
+      STREAMWATCH_DEMO_CAMERAS: "24"
+    ports:
+      - "127.0.0.1:8002:8000"
+
+  prometheus:
+    image: prom/prometheus:v3.13.7
+    profiles: ["monitoring"]
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+    ports:
+      - "127.0.0.1:9090:9090"
+
+  grafana:
+    image: grafana/grafana:13.4.0
+    profiles: ["monitoring"]
+    environment:
+      # Read-only access without a login, for local use only
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/cameras.json
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/etc/grafana/dashboards:ro
+    ports:
+      - "127.0.0.1:3001:3000"
 
 volumes:
   sqlite-data:

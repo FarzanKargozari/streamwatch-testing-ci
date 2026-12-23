@@ -167,6 +167,36 @@ jobs:
           ignore-unfixed: true
           exit-code: "1"
 
+  monitoring:
+    name: Monitoring stack (Prometheus and Grafana)
+    runs-on: ubuntu-24.04
+    needs: test
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Test the alert rules and start the stack
+        run: bash scripts/check_monitoring.sh
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+
+      - name: Take a screenshot of the dashboard
+        run: |
+          pip install "$(grep '^playwright==' requirements-dev.txt)"
+          playwright install --with-deps chromium
+          sleep 150 # collect a few minutes of data first
+          python scripts/grafana_screenshot.py grafana.png
+
+      - name: Upload the screenshot
+        uses: actions/upload-artifact@v7
+        with:
+          name: grafana-screenshot
+          path: grafana.png
+
   load-test:
     name: Load test with pass/fail limits (Locust)
     runs-on: ubuntu-24.04
