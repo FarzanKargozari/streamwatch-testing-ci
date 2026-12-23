@@ -5,6 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- Streamlit dashboard for the hourly camera summary (`pipeline/dashboard/`), running inside Snowflake.
+
 ## [1.7.0] - 2026-12-22
 
 ### Added
