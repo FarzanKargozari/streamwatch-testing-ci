@@ -1,4 +1,4 @@
-"""Save a picture of the running Grafana dashboard (used by CI and the README)."""
+"""Save a picture of the running Grafana dashboard (used by CI)."""
 
 import sys
 
