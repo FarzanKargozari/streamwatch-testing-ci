@@ -68,7 +68,11 @@ def test_dashboard_and_alerts_only_use_metrics_that_exist(client, post):
             re.M,
         )
     )
-    for file in ("grafana/dashboards/cameras.json", "alerts.yml"):
+    for file in (
+        "grafana/dashboards/cameras.json",
+        "grafana/cloud/real-cameras.json",
+        "alerts.yml",
+    ):
         text = (MONITORING / file).read_text(encoding="utf-8")
         used = set(re.findall(r"streamwatch_\w+", text))
         assert used, file

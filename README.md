@@ -44,7 +44,7 @@ Every number below is enforced by CI on every push, so the green CI badge means 
 
 ## Architecture
 
-Every 5 minutes the service asks each camera for a picture and stores the result in PostgreSQL. The live dashboard reads from the service. Twice a day, Dagster copies the new readings to Snowflake, where Streamlit shows the summary. Prometheus and Grafana run with Docker Compose, not on the hosted demo.
+Every 5 minutes the service asks each camera for a picture and stores the result in PostgreSQL. The live dashboard reads from the service. Twice a day, Dagster copies the new readings to Snowflake, where Streamlit shows the summary. Grafana Cloud collects the metrics of the live service and shows them on a dashboard.
 
 ```mermaid
 flowchart LR
@@ -56,7 +56,7 @@ flowchart LR
 
     API <--> DB[("PostgreSQL")]
     API --> LIVE["Live dashboard"]
-    API -->|/metrics| PROM["Prometheus<br/>and alerts"]
+    API -->|/metrics| PROM["Prometheus"]
     PROM --> GRAF["Grafana"]
     DB -->|twice a day| DAG["Dagster pipeline<br/>with data checks"]
 
@@ -154,13 +154,17 @@ Pictures are only compared, never stored. The cameras are chosen by a hash of th
 
 ### Monitor it with Grafana
 
+Grafana Cloud reads `/metrics` from the live service and shows the 24 Ontario highway cameras: failed checks, response time, stuck pictures and the slowest cameras. The dashboard is saved in [`real-cameras.json`](monitoring/grafana/cloud/real-cameras.json).
+
+![Grafana Cloud dashboard with 24 Ontario highway cameras](docs/images/grafana.png)
+
+To run the monitoring on your own computer:
+
 ```bash
 docker compose --profile monitoring up -d --build   # then open http://localhost:3001
 ```
 
 This starts StreamWatch with 24 simulated cameras, Prometheus and Grafana. The API publishes its numbers on `/metrics` (it needs the API key, as `x-api-key` or as a bearer token), Prometheus collects them every 5 seconds, and Grafana opens straight on the [camera dashboard](monitoring/grafana/dashboards/cameras.json). There are [alerts](monitoring/alerts.yml) for high packet loss, a camera that stops sending, a stuck picture, and the service being down. They are shown on the dashboard; no messages are sent.
-
-![Grafana dashboard with 24 simulated cameras](docs/images/grafana.png)
 
 ## API
 
